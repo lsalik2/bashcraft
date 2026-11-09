@@ -9,7 +9,7 @@ import net.minecraft.world.level.block.Blocks;
 
 import static net.slk.bashcraft.test.Checks.check;
 
-/** Variables, $?, $( … ) and echo end to end (spec C1 §7). */
+/** Variables, $?, $( … ), echo, $(( … )) and [ … ] end to end (spec C1 §7, D1 §9). */
 @SuppressWarnings("UnstableApiUsage")
 public class BashcraftVariableCheck implements FabricClientGameTest {
     @Override
@@ -68,6 +68,16 @@ public class BashcraftVariableCheck implements FabricClientGameTest {
             server.runCommand("sh setblock 1 120 10 minecraft:stone ; scoreboard players set s bc $?");
             server.runCommand("execute if score s bc matches 1 run setblock 8 120 10 minecraft:stone");
             check(stone(server, 8, 10), "$? is 1 after a failed command");
+
+            server.runCommand("sh n=4 ; setblock $(( n * 2 + 1 )) 120 10 minecraft:stone");
+            check(stone(server, 9, 10), "$(( … )) computes a coordinate");
+
+            server.runCommand("scoreboard players set hp bc 3");
+            server.runCommand("sh scoreboard players get hp bc | [ {value} -lt 10 ] && setblock 11 120 10 minecraft:stone || setblock 12 120 10 minecraft:stone");
+            check(stone(server, 11, 10) && !stone(server, 12, 10), "[ {value} -lt N ] takes the && branch");
+
+            server.runCommand("sh [ 3 -gt 10 ] && setblock 0 120 11 minecraft:stone || setblock 2 120 11 minecraft:stone");
+            check(!stone(server, 0, 11) && stone(server, 2, 11), "a false test takes the || branch");
         }
     }
 
