@@ -419,12 +419,18 @@ public final class ChainExecutor {
                 }
             }
             String text = call.argument();
+            if (call.kind() == Builtins.Kind.TEST && input != null && !Expander.placesInput(text)) {
+                // A test has no end to append a piped value to: it goes in only where {value} says.
+                runner.reportError(label(command) + "[ ]: use {value} for the piped value");
+                return finish(ExecResult.failure(), command);
+            }
+            Expander.Expansion expansion = null;
             if (call.kind() != Builtins.Kind.UNSET && call.kind() != Builtins.Kind.EACH && call.kind() != Builtins.Kind.ALIAS
                     && call.kind() != Builtins.Kind.UNALIAS) {
                 try {
                     boolean takesPipe = call.kind() != Builtins.Kind.GREP && call.kind() != Builtins.Kind.STORE
                             && call.kind() != Builtins.Kind.SURFACE;
-                    Expander.Expansion expansion = Expander.expandParts(text, variables, state.lastStatus, this::substitute,
+                    expansion = Expander.expandParts(text, variables, state.lastStatus, this::substitute,
                             input == null || !takesPipe ? null : new Expander.PipeInput(input.value(), input.result()), state.positionals);
                     text = finalText(call, command.text(), expansion);
                 } catch (ExpansionException e) {
@@ -460,6 +466,7 @@ public final class ChainExecutor {
             ExecResult result = switch (call.kind()) {
                 case NONE -> runner.run(text, options);
                 case ECHO -> runner.echo(text, options);
+                case TEST -> test(command, expansion);
                 case ASSIGN -> assign(command, call.name(), Builtins.unquote(text.strip()));
                 case UNSET -> unset(command, call.name());
                 case GREP -> grep(command, text, input);
@@ -529,6 +536,18 @@ public final class ChainExecutor {
                 }
             }
             return new ExecResult(!kept.isEmpty(), false, kept.size(), List.of(), new PipeValue.Items(kept));
+        }
+
+        /** [ … ]: true or false, quietly; a test that can't be read is an error (spec D1 §4.4). */
+        private ExecResult test(Node.Command command, Expander.Expansion expansion) {
+            try {
+                return Condition.test(expansion, variables)
+                        ? new ExecResult(true, false, 1, List.of())
+                        : new ExecResult(false, false, 0, List.of());
+            } catch (ExpansionException e) {
+                runner.reportError(label(command) + e.getMessage());
+                return ExecResult.failure();
+            }
         }
 
         /** store score HOLDER OBJECTIVE | store storage ID PATH, by running the vanilla command as the same source. */

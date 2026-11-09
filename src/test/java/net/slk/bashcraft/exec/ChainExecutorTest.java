@@ -1042,4 +1042,52 @@ class ChainExecutorTest {
         run(r, typedShell(aliases(), null), "alias double = 'say $(( $1 * 2 ))' ; double 21 ; echo 5 | double $(( {value} ))", 8);
         assertEquals(List.of("say 42", "say 10"), r.ran);
     }
+
+    @Test
+    void testsChooseTheBranch() throws Exception {
+        FakeRunner yes = new FakeRunner();
+        run(yes, table(), "[ 1 -lt 2 ] && say yes || say no");
+        assertEquals(List.of("say yes"), yes.ran);
+        FakeRunner no = new FakeRunner();
+        run(no, table(), "[ 2 -lt 1 ] && say yes || say no ; say $?");
+        assertEquals(List.of("say no", "say 0"), no.ran);
+        assertEquals(List.of(), no.errors);
+    }
+
+    @Test
+    void aFalseTestIsQuietAndSetsStatusOne() throws Exception {
+        FakeRunner r = new FakeRunner();
+        ExecResult result = run(r, table(), "[ 2 -lt 1 ]");
+        assertFalse(result.success());
+        assertFalse(result.errored());
+        assertEquals(List.of(), r.errors);
+        run(r, table(), "[ 2 -lt 1 ] ; say $?");
+        assertEquals(List.of("say 1"), r.ran);
+    }
+
+    @Test
+    void aBrokenTestIsRedAndNumbered() throws Exception {
+        FakeRunner r = new FakeRunner();
+        run(r, table(), "say a ; [ x -lt 1 ]");
+        assertEquals(List.of("[2] [ ]: \"x\" is not a number"), r.errors);
+    }
+
+    @Test
+    void pipedValuesReachTestsThroughPlaceholders() throws Exception {
+        FakeRunner r = new FakeRunner();
+        run(r, table(), "echo 5 | [ {value} -gt 3 ] && say big");
+        assertEquals(List.of("say big"), r.ran);
+        FakeRunner bare = new FakeRunner();
+        run(bare, table(), "echo 5 | [ -n ]");
+        assertEquals(List.of("[2] [ ]: use {value} for the piped value"), bare.errors);
+    }
+
+    @Test
+    void eachRunsATestPerItem() throws Exception {
+        FakeRunner r = new FakeRunner().on("names", new ExecResult(true, false, 3, List.of(), new PipeValue.Items(List.of("a", "b", "c"))));
+        ExecResult result = run(r, table(), "names | each [ {value} = b ]");
+        assertEquals(1, result.result());
+        assertFalse(result.success());
+        assertEquals(List.of(), r.errors);
+    }
 }

@@ -6,9 +6,9 @@ import java.util.regex.Pattern;
 
 /** Shell builtins recognised inside chains (spec C1 §4), on the command's text before expansion. */
 public final class Builtins {
-    public enum Kind { ASSIGN, UNSET, ECHO, GREP, STORE, EACH, SURFACE, ALIAS, UNALIAS, HISTORY, SLEEP, JOBS, KILL, NONE }
+    public enum Kind { ASSIGN, UNSET, ECHO, TEST, GREP, STORE, EACH, SURFACE, ALIAS, UNALIAS, HISTORY, SLEEP, JOBS, KILL, NONE }
 
-    /** For ASSIGN: name and raw value; UNSET: name; ECHO, GREP, STORE, EACH, SURFACE, SLEEP, JOBS: the text after the word; KILL: the arguments from the first %; NONE: the whole command. */
+    /** For ASSIGN: name and raw value; UNSET: name; TEST: the text after {@code [ }, closing {@code ]} included; ECHO, GREP, STORE, EACH, SURFACE, SLEEP, JOBS: the text after the word; KILL: the arguments from the first %; NONE: the whole command. */
     public record Call(Kind kind, String name, String argument) {}
 
     private static final Pattern ASSIGN = Pattern.compile("((?:my\\.|global\\.)?[A-Za-z_][A-Za-z0-9_]*)=(.*)", Pattern.DOTALL);
@@ -23,6 +23,10 @@ public final class Builtins {
         }
         if (command.equals("unset") || command.startsWith("unset ")) {
             return new Call(Kind.UNSET, command.substring(5).strip(), "");
+        }
+        // [ … ] only: the word test is vanilla's /test (GameTest), so BashCraft never shadows it.
+        if (command.equals("[") || command.startsWith("[ ")) {
+            return new Call(Kind.TEST, "", command.length() > 2 ? command.substring(2) : "");
         }
         if (command.equals("echo") || command.startsWith("echo ")) {
             return new Call(Kind.ECHO, "", command.length() > 5 ? command.substring(5) : "");

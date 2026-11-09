@@ -71,4 +71,12 @@ class BuiltinsTest {
         assertEquals(0, Builtins.eachBody("echo each "));
         assertEquals(0, Builtins.eachBody("eachother x"));
     }
+
+    @Test
+    void testBrackets() {
+        assertEquals(new Builtins.Call(Builtins.Kind.TEST, "", "1 -lt 2 ]"), Builtins.classify("[ 1 -lt 2 ]"));
+        assertEquals(new Builtins.Call(Builtins.Kind.TEST, "", ""), Builtins.classify("["));
+        assertEquals(Builtins.Kind.NONE, Builtins.classify("[x ]").kind());
+        assertEquals(Builtins.Kind.NONE, Builtins.classify("test 1 -lt 2").kind(), "vanilla's /test stays vanilla's");
+    }
 }
