@@ -117,6 +117,7 @@ class ArithmeticTest {
     @Test
     void nesting() throws Exception {
         assertEquals(1, eval("(".repeat(31) + "1" + ")".repeat(31)));
+        assertEquals(10001, eval("1 + ".repeat(10000) + "1"), "a long run of one operator is a loop, not nesting");
         for (String deep : List.of("(".repeat(40) + "1" + ")".repeat(40), "- ".repeat(40) + "1", "!".repeat(40) + "1",
                 "2 ** ".repeat(40) + "1", "1 ? ".repeat(40) + "1" + " : 0".repeat(40),
                 "(".repeat(20000) + "1" + ")".repeat(20000))) {

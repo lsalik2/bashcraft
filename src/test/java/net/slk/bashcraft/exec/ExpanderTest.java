@@ -1,5 +1,6 @@
 package net.slk.bashcraft.exec;
 
+import net.slk.bashcraft.pipe.PipeValue;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
@@ -113,5 +114,70 @@ class ExpanderTest {
         assertTrue(Expander.hasPositionals("say ${2:-x} && b"));
         assertFalse(Expander.hasPositionals("say $x '$1'"));
         assertTrue(Expander.hasPositionals("say $(echo $1)"));
+    }
+
+    private static final Expander.Substituter SUB = chain -> chain.strip().equals("n") ? "41" : "<" + chain + ">";
+
+    @Test
+    void arithmeticIsItsOwnReference() {
+        assertEquals(List.of(new Expander.Reference(4, 16, Expander.Kind.ARITHMETIC, " 1 + 2 ")), Expander.scan("say $(( 1 + 2 ))"));
+        assertEquals(Expander.Kind.SUBSTITUTION, Expander.scan("say $((a) ; b)").getFirst().kind());
+        assertEquals(Expander.Kind.SUBSTITUTION, Expander.scan("say $((a) | (b))").getFirst().kind());
+        assertEquals(Expander.Kind.ARITHMETIC, Expander.scan("say $((( 1 + 2 ) * 2))").getFirst().kind());
+    }
+
+    @Test
+    void arithmeticExpands() throws Exception {
+        assertEquals("say 3 6", expand("say $(( 1 + 2 )) $((x*2))", vars("x", "3")));
+        assertEquals("tp @s 7", expand("tp @s $(( $x + 10 ))", vars("x", "-3")));
+        assertEquals("say 5", expand("say $(( 2 -$x ))", vars("x", "-3")));
+        assertEquals("say 10", expand("say $(( $(( 2 + 3 )) * 2 ))", vars()));
+        assertEquals("say 42", Expander.expand("say $(( $(n) + 1 ))", vars(), 0, SUB));
+        assertEquals("say 1", Expander.expand("say $(( $? ))", vars(), 1, SUB));
+    }
+
+    @Test
+    void arithmeticExpandsInDoubleQuotesOnly() throws Exception {
+        assertEquals("tellraw @s {\"text\":\"2\"}", expand("tellraw @s {\"text\":\"$(( 1 + 1 ))\"}", vars()));
+        assertEquals("say '$(( 1 + 1 ))'", expand("say '$(( 1 + 1 ))'", vars()));
+        assertEquals("say $(( 1 ))", expand("say \\$(( 1 ))", vars()));
+    }
+
+    @Test
+    void arithmeticErrorsAndUnsetValues() {
+        assertEquals("$((…)): division by zero", assertThrows(ExpansionException.class, () -> expand("say $(( 1 / 0 ))", vars())).getMessage());
+        assertEquals("$x is not set", assertThrows(ExpansionException.class, () -> expand("say $(( $x ))", vars())).getMessage());
+        String deep = "say " + "$(( ".repeat(40) + "1" + " ))".repeat(40);
+        assertEquals("$((…)): nested too deep (max 32)", assertThrows(ExpansionException.class, () -> expand(deep, vars())).getMessage());
+    }
+
+    @Test
+    void placeholdersInsideArithmeticPlaceTheValue() throws Exception {
+        Expander.PipeInput input = new Expander.PipeInput(PipeValue.of("21"), 4);
+        assertEquals("say 42 8", Expander.expandParts("say $(( {value} * 2 )) $(( {result} * 2 ))", vars(), 0, SUB, input).join(false));
+        assertTrue(Expander.placesInput("say $(( {value} ))"));
+        assertTrue(Expander.placesInput("say $(( $(( {x} )) ))"));
+        assertTrue(Expander.placesInput("tp @s {x} 1 {z}"));
+        assertFalse(Expander.placesInput("say $( echo {value} )"));
+        assertFalse(Expander.placesInput("say \\{value}"));
+    }
+
+    @Test
+    void pipedCoordinatesAreNotANumber() {
+        Expander.PipeInput coords = new Expander.PipeInput(new PipeValue.Coordinates("312", "~", "-1040"), 1);
+        assertEquals("$((…)): \"312 ~ -1040\" is not a number", assertThrows(ExpansionException.class,
+                () -> Expander.expandParts("say $(( {value} ))", vars(), 0, SUB, coords)).getMessage());
+    }
+
+    @Test
+    void positionalsInsideArithmetic() throws Exception {
+        assertTrue(Expander.hasPositionals("say $(( $1 * 2 ))"));
+        assertEquals("say 42", Expander.expandParts("say $(( $1 * 2 ))", vars(), 0, SUB, null,
+                new Arguments(List.of("21"), List.of(false))).join(false));
+    }
+
+    @Test
+    void maskCoversArithmetic() {
+        assertEquals("tp @s 000000000000 64 0", Expander.mask("tp @s $(( x + 1 )) 64 0"));
     }
 }

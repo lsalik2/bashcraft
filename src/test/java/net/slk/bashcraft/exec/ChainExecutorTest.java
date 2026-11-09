@@ -1005,4 +1005,41 @@ class ChainExecutorTest {
         assertEquals(List.of("$(…): too many commands (max 2) at col 9"), r.errors);
         assertEquals(List.of(), r.ran);
     }
+
+    @Test
+    void arithmeticCountsUp() throws Exception {
+        FakeRunner r = new FakeRunner();
+        run(r, table(), "n=0 ; n=$(( n + 1 )) ; n=$(( n + 1 )) ; say $n");
+        assertEquals(List.of("say 2"), r.ran);
+    }
+
+    @Test
+    void arithmeticErrorsAreNumberedAndStopTheCommand() throws Exception {
+        FakeRunner r = new FakeRunner();
+        run(r, table(), "say a ; say $(( 1 / 0 ))");
+        assertEquals(List.of("say a"), r.ran);
+        assertEquals(List.of("[2] $((…)): division by zero"), r.errors);
+    }
+
+    @Test
+    void arithmeticWorksInCommandsThatRunCommands() throws Exception {
+        FakeRunner r = new FakeRunner();
+        run(r, table(), "execute as @s run say $(( 1 + 1 ))");
+        assertEquals(List.of("execute as @s run say 2"), r.ran);
+        assertEquals(List.of(), r.errors);
+    }
+
+    @Test
+    void pipedValueFillsArithmeticWithoutAppending() throws Exception {
+        FakeRunner r = new FakeRunner();
+        run(r, table(), "echo 21 | say $(( {value} * 2 ))");
+        assertEquals(List.of("say 42"), r.ran);
+    }
+
+    @Test
+    void aliasBodiesUseArithmeticWithPositionals() throws Exception {
+        FakeRunner r = new FakeRunner();
+        run(r, typedShell(aliases(), null), "alias double = 'say $(( $1 * 2 ))' ; double 21 ; echo 5 | double $(( {value} ))", 8);
+        assertEquals(List.of("say 42", "say 10"), r.ran);
+    }
 }

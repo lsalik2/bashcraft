@@ -10,10 +10,11 @@ import java.util.regex.Pattern;
 
 /**
  * Expands {@code $} references in one command's text (spec C1 §3): {@code $NAME}, {@code ${NAME}}, scopes,
- * {@code $?}, {@code $(…)} and {@code \$}. Double-quoted text expands; single-quoted text doesn't.
+ * {@code $?}, {@code $(…)}, {@code $((…))} (spec D1 §3) and {@code \$}. Double-quoted text expands; single-quoted text
+ * doesn't.
  */
 public final class Expander {
-    public enum Kind { VARIABLE, STATUS, SUBSTITUTION, ESCAPED_DOLLAR, PLACEHOLDER, ESCAPED_PLACEHOLDER, POSITIONAL, BAD }
+    public enum Kind { VARIABLE, STATUS, SUBSTITUTION, ARITHMETIC, ESCAPED_DOLLAR, PLACEHOLDER, ESCAPED_PLACEHOLDER, POSITIONAL, BAD }
 
     /** {@code [start, end)} of one reference; body is the qualified name, the inner chain, or an error message. */
     public record Reference(int start, int end, Kind kind, String body) {}
@@ -117,7 +118,20 @@ public final class Expander {
     public static boolean hasPositionals(String text) {
         for (Reference reference : scan(text, false, true)) {
             if (reference.kind() == Kind.POSITIONAL
-                    || (reference.kind() == Kind.SUBSTITUTION && hasPositionals(reference.body()))) {
+                    || ((reference.kind() == Kind.SUBSTITUTION || reference.kind() == Kind.ARITHMETIC) && hasPositionals(reference.body()))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether a piped value would fill a placeholder in {@code text}, also inside {@code $(( … ))}; a {@code $( … )}
+     * runs a chain of its own, so placeholders there don't count.
+     */
+    public static boolean placesInput(String text) {
+        for (Reference reference : scan(text, true)) {
+            if (reference.kind() == Kind.PLACEHOLDER || (reference.kind() == Kind.ARITHMETIC && placesInput(reference.body()))) {
                 return true;
             }
         }
@@ -137,9 +151,14 @@ public final class Expander {
         }
         if (next == '(') {
             int close = Quotes.substitutionEnd(text, i);
-            return close < 0
-                    ? new Reference(i, text.length(), Kind.BAD, "unclosed $(")
-                    : new Reference(i, close + 1, Kind.SUBSTITUTION, text.substring(i + 2, close));
+            if (close < 0) {
+                return new Reference(i, text.length(), Kind.BAD, "unclosed $(");
+            }
+            // $(( … )) when the second ( closes just before the last ): so $((a) ; b) stays a substitution with a group.
+            if (text.charAt(i + 2) == '(' && Quotes.substitutionEnd(text, i + 1) == close - 1) {
+                return new Reference(i, close + 1, Kind.ARITHMETIC, text.substring(i + 3, close - 1));
+            }
+            return new Reference(i, close + 1, Kind.SUBSTITUTION, text.substring(i + 2, close));
         }
         if (next == '{') {
             int close = text.indexOf('}', i + 2);
@@ -211,6 +230,11 @@ public final class Expander {
             this.parts = List.copyOf(parts);
         }
 
+        /** The pieces in order: written text and inserted values (for $(( … )) operands and [ ] words). */
+        List<Part> parts() {
+            return parts;
+        }
+
         /**
          * The command text. With {@code escapeValues} (the command can run other commands), inserted values get
          * {@code \\ & | ; ( ) $} backslash-escaped so an inner chain reads them as text, and a value with a quote is
@@ -256,6 +280,12 @@ public final class Expander {
     /** @param positionals the alias call's words while an alias body runs, else null */
     public static Expansion expandParts(String text, Variables variables, int lastStatus, Substituter substituter,
                                         PipeInput input, Arguments positionals) throws ExpansionException {
+        return expandParts(text, variables, lastStatus, substituter, input, positionals, 0);
+    }
+
+    /** @param depth how many {@code $(( … ))} this text sits inside (they count toward {@link Arithmetic#MAX_NESTING}) */
+    private static Expansion expandParts(String text, Variables variables, int lastStatus, Substituter substituter,
+                                         PipeInput input, Arguments positionals, int depth) throws ExpansionException {
         List<Reference> references = scan(text, input != null, positionals != null);
         if (references.size() > MAX_REFERENCES) {
             throw new ExpansionException("too many $ references (max " + MAX_REFERENCES + ")");
@@ -283,6 +313,17 @@ public final class Expander {
                     yield new Part(checked(placeholder(reference.body(), input), variables.elevated()), true, !variables.elevated());
                 }
                 case POSITIONAL -> positional(reference.body(), positionals, variables.elevated());
+                case ARITHMETIC -> {
+                    if (depth + 1 > Arithmetic.MAX_NESTING) {
+                        throw Arithmetic.tooDeep();
+                    }
+                    // The piped value goes in only through placeholders here: it is never appended to the sum.
+                    PipeInput inner = input != null && placesInput(reference.body()) ? input : null;
+                    placed |= inner != null;
+                    Expansion body = expandParts(reference.body(), variables, lastStatus, substituter, inner, positionals, depth + 1);
+                    long value = Arithmetic.evaluate(body.parts(), variables, depth + 1);
+                    yield new Part(Long.toString(value), true, !variables.elevated());
+                }
                 default -> throw new ExpansionException(reference.body());
             };
             parts.add(part);

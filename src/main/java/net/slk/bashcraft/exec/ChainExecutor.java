@@ -718,8 +718,7 @@ public final class ChainExecutor {
         private Outcome callAlias(Node.Command command, String name, String body, Piped input, boolean feedsPipe) {
             String rest = command.text().substring(name.length());
             // A piped value fills placeholders in the call's arguments if there are any; otherwise it goes to the body.
-            boolean placesInput = input != null && Expander.scan(rest, true).stream()
-                    .anyMatch(reference -> reference.kind() == Expander.Kind.PLACEHOLDER);
+            boolean placesInput = input != null && Expander.placesInput(rest);
             Arguments words;
             try {
                 Expander.Expansion expansion = Expander.expandParts(rest, variables, state.lastStatus, this::substitute,
