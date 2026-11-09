@@ -24,6 +24,31 @@ the variable first, or check its spelling (`my.` and `global.` matter).
 /sh echo $nobody_set_this
 ```
 
+## `$((…)): "…" is not a number`
+
+Everything inside `$(( … ))` has to be a number: a variable holding a name, or a list of coordinates, can't be added
+up. Decimals are fine in values (they're rounded down to the block), but numbers you write yourself must be whole.
+
+## `$((…)): division by zero` or `number too big`
+
+`/` and `%` can't divide by zero, and math stops at about nine quintillion either way. Guard a division with a test:
+`[ $d -ne 0 ] && echo $(( 100 / d ))`.
+
+**Give it a try!**
+<!-- try: errors expected -->
+```text
+/sh echo $(( 10 / 0 ))
+```
+
+## `[ ]: needs a closing ]`
+
+`[` and `]` are words of their own: put a space after `[` and before `]`, as in `[ $x -gt 3 ]`.
+
+## `[ ]: use -lt or -gt to compare numbers` or `[ ]: "…" is not a number`
+
+`-eq`, `-ne`, `-lt`, `-le`, `-gt` and `-ge` compare numbers, and both sides must be numbers; `=` and `!=` compare
+text. `<` and `>` aren't used in `[ … ]`, though they work inside `$(( … ))`.
+
 ## `chat commands like msg, me and say can't run inside /sh when a player types it`
 
 Messages you type are signed by your client, and text inside `/sh` can't be. Use `echo` for yourself, or `tellraw`
@@ -75,6 +100,9 @@ A command block isn't an entity, so `@s` matches nothing there. Use `@p` or anot
 optional.
 
 **Does it need operator permission?** Only for what the commands themselves need. `/sh echo hi` works for everyone.
+
+**Why doesn't `test` work, as in bash?** `/test` is one of Minecraft's own commands, so BashCraft leaves it alone.
+Use `[ … ]`, which does the same job.
 
 **What survives a restart?** Variables and aliases (they're in command storage). Waiting chains and history don't.
 

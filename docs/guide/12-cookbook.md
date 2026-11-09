@@ -116,6 +116,39 @@ A timer that runs on its own while you carry on.
 /sh (sleep 5s ; title @s title "Time's up!") & echo reminder set
 ```
 
+## Math and tests
+
+### Ten blocks east
+
+Work out a coordinate from where you are.
+
+**Give it a try!**
+
+```text
+/sh tp @s $(( $(data get entity @s Pos[0]) + 10 )) ~ ~
+```
+
+### Low on health?
+
+Heal only when you need it. A test compares the decimals Minecraft reports exactly.
+
+**Give it a try!**
+
+```text
+/sh [ $(data get entity @s Health) -lt 10 ] && effect give @s minecraft:regeneration 5 || echo you are fine
+```
+
+### Can I afford it?
+
+`{value}` puts a piped score into a test.
+
+**Give it a try!**
+
+```text
+/sh scoreboard objectives add coins dummy ; scoreboard players set @s coins 30
+/sh scoreboard players get @s coins | [ {value} -ge 25 ] && echo you can afford it || echo not enough coins
+```
+
 ## Shortcuts
 
 ### Quick home

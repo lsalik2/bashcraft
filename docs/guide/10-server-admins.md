@@ -32,7 +32,9 @@ player who fed it. So values a player controls — their own variables (`$my.x`)
 coordinates** (`312 ~ -1040`). Anything else is refused. That stops a player's text from breaking out of JSON or NBT,
 or adding extra arguments to a command.
 
-A plain value still chooses its one argument (`give @s $my.item`), so check values you rely on.
+A plain value still chooses its one argument (`give @s $my.item`), so check values you rely on. In a `[ … ]` test a
+value is only ever compared: it can't act as `!`, `=`, `-z` or any other part of the test, so a player can't change
+what a test checks.
 
 ## Commands that run commands
 

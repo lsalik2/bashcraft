@@ -13,6 +13,7 @@ timers — from chat, command blocks or functions, without anything new to insta
 - **Chains** — `&&` runs the next command if the last one worked, `||` if it failed, `;` always.
 - **Pipes** — `|` passes a result along: find a village, land on its surface, teleport there.
 - **Variables** — remember values in one line and use them in the next, even after a restart.
+- **Math and tests** — `$(( … ))` works out sums; `[ … ]` compares values, so `&&` and `||` can act on them.
 - **Timers** — `sleep` pauses a chain without freezing the game; `&` lets a timer run on its own.
 - **Aliases** — name a chain and use it like a command, with arguments.
 - **Groups** — `( … )` bundles commands so an operator applies to all of them.

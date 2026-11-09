@@ -76,6 +76,14 @@ The red error is the point: `give` failed, so the `echo` after `||` ran.
 /sh echo I like $fruit
 ```
 
+`$(( … ))` does sums, and can use variables too:
+
+**Give it a try!**
+
+```text
+/sh apples=3 ; echo three bags hold $(( apples * 3 )) apples
+```
+
 ## Wait a moment: `sleep`
 
 `sleep` pauses the rest of a line without freezing the game.

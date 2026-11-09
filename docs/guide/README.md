@@ -12,7 +12,8 @@ New to bash? Start with page 00. Already know it? Jump straight to page 01.
 0. [New to bash?](00-new-to-bash.md) — an optional five-minute primer on commands, `&&`, `||`, pipes and variables.
 1. [Getting started](01-getting-started.md) — install BashCraft, run your first chain, read its errors.
 2. [Chains and groups](02-chains-and-groups.md) — `&&`, `||`, `;`, `( … )`, quotes and escapes.
-3. [Variables](03-variables.md) — remember values, `$?`, and `$( … )` to use one command's result in another.
+3. [Variables](03-variables.md) — remember values, `$?`, `$( … )` to use one command's result in another, math with
+   `$(( … ))` and tests with `[ … ]`.
 4. [Pipes and builtins](04-pipes-and-builtins.md) — pass results along with `|`, and `grep`, `each`, `store`, `surface`.
 5. [Aliases and history](05-aliases-and-history.md) — your own commands, with arguments; rerun what you typed.
 6. [Time](06-time.md) — `sleep`, timers that run on their own with `&`, and `jobs` to see and cancel them.
