@@ -116,9 +116,15 @@ public final class Expander {
 
     /** Whether an alias body uses positional references (if not, call arguments are appended to it). */
     public static boolean hasPositionals(String text) {
+        return hasPositionals(text, 0);
+    }
+
+    /** Looks at most {@link Arithmetic#MAX_NESTING} levels deep, so a huge nested line costs little and can't overflow. */
+    private static boolean hasPositionals(String text, int depth) {
         for (Reference reference : scan(text, false, true)) {
             if (reference.kind() == Kind.POSITIONAL
-                    || ((reference.kind() == Kind.SUBSTITUTION || reference.kind() == Kind.ARITHMETIC) && hasPositionals(reference.body()))) {
+                    || ((reference.kind() == Kind.SUBSTITUTION || reference.kind() == Kind.ARITHMETIC)
+                    && depth < Arithmetic.MAX_NESTING && hasPositionals(reference.body(), depth + 1))) {
                 return true;
             }
         }
@@ -130,8 +136,14 @@ public final class Expander {
      * runs a chain of its own, so placeholders there don't count.
      */
     public static boolean placesInput(String text) {
+        return placesInput(text, 0);
+    }
+
+    /** Deeper than {@code $(( … ))} may nest, expansion fails anyway, so it doesn't look (and can't overflow). */
+    private static boolean placesInput(String text, int depth) {
         for (Reference reference : scan(text, true)) {
-            if (reference.kind() == Kind.PLACEHOLDER || (reference.kind() == Kind.ARITHMETIC && placesInput(reference.body()))) {
+            if (reference.kind() == Kind.PLACEHOLDER || (reference.kind() == Kind.ARITHMETIC
+                    && depth < Arithmetic.MAX_NESTING && placesInput(reference.body(), depth + 1))) {
                 return true;
             }
         }
@@ -215,19 +227,32 @@ public final class Expander {
     /**
      * @param inserted a value put into the text (escaped where the command can run commands)
      * @param trusted  not player-controlled in an elevated chain (so alias words made from it need not be plain)
+     * @param glued    an inserted value whose reference ends in a letter or digit as written ({@code $name}, {@code $1}),
+     *                 so a quote written right after it doesn't open ({@link Quotes#opensQuote} on the source text)
      */
-    public record Part(String text, boolean inserted, boolean trusted) {
+    public record Part(String text, boolean inserted, boolean trusted, boolean glued) {
+        public Part(String text, boolean inserted, boolean trusted) {
+            this(text, inserted, trusted, false);
+        }
+
         public Part(String text, boolean inserted) {
             this(text, inserted, !inserted);
+        }
+
+        Part withText(String other) {
+            return new Part(other, inserted, trusted, glued);
         }
     }
 
     /** An expanded command that remembers which parts were inserted, so callers can decide how to treat them. */
     public static final class Expansion {
         private final List<Part> parts;
+        /** Whether a piped value went in through a placeholder (so it isn't appended). */
+        private final boolean placed;
 
-        private Expansion(List<Part> parts) {
+        private Expansion(List<Part> parts, boolean placed) {
             this.parts = List.copyOf(parts);
+            this.placed = placed;
         }
 
         /** The pieces in order: written text and inserted values (for $(( … )) operands and [ ] words). */
@@ -280,12 +305,15 @@ public final class Expander {
     /** @param positionals the alias call's words while an alias body runs, else null */
     public static Expansion expandParts(String text, Variables variables, int lastStatus, Substituter substituter,
                                         PipeInput input, Arguments positionals) throws ExpansionException {
-        return expandParts(text, variables, lastStatus, substituter, input, positionals, 0);
+        return expandParts(text, variables, lastStatus, substituter, input, positionals, 0, true);
     }
 
-    /** @param depth how many {@code $(( … ))} this text sits inside (they count toward {@link Arithmetic#MAX_NESTING}) */
+    /**
+     * @param depth  how many {@code $(( … ))} this text sits inside (they count toward {@link Arithmetic#MAX_NESTING})
+     * @param append whether a piped value no placeholder took is appended (never inside {@code $(( … ))})
+     */
     private static Expansion expandParts(String text, Variables variables, int lastStatus, Substituter substituter,
-                                         PipeInput input, Arguments positionals, int depth) throws ExpansionException {
+                                         PipeInput input, Arguments positionals, int depth, boolean append) throws ExpansionException {
         List<Reference> references = scan(text, input != null, positionals != null);
         if (references.size() > MAX_REFERENCES) {
             throw new ExpansionException("too many $ references (max " + MAX_REFERENCES + ")");
@@ -318,14 +346,16 @@ public final class Expander {
                         throw Arithmetic.tooDeep();
                     }
                     // The piped value goes in only through placeholders here: it is never appended to the sum.
-                    PipeInput inner = input != null && placesInput(reference.body()) ? input : null;
-                    placed |= inner != null;
-                    Expansion body = expandParts(reference.body(), variables, lastStatus, substituter, inner, positionals, depth + 1);
+                    Expansion body = expandParts(reference.body(), variables, lastStatus, substituter, input, positionals, depth + 1, false);
+                    placed |= body.placed;
                     long value = Arithmetic.evaluate(body.parts(), variables, depth + 1);
                     yield new Part(Long.toString(value), true, !variables.elevated());
                 }
                 default -> throw new ExpansionException(reference.body());
             };
+            if (part.inserted() && Character.isLetterOrDigit(text.charAt(reference.end() - 1))) {
+                part = new Part(part.text(), true, part.trusted(), true);
+            }
             parts.add(part);
             length += reference.start() - last + part.text().length();
             if (length > MAX_LENGTH) {
@@ -334,12 +364,12 @@ public final class Expander {
             last = reference.end();
         }
         parts.add(new Part(text.substring(last), false));
-        if (input != null && !placed) {
+        if (input != null && !placed && append) {
             stripTrailing(parts);
             parts.add(new Part(" ", false));
             parts.add(new Part(checked(input.value().asArgument(), variables.elevated()), true, !variables.elevated()));
         }
-        Expansion expansion = new Expansion(parts);
+        Expansion expansion = new Expansion(parts, placed);
         expansion.join(false);
         return expansion;
     }
@@ -350,7 +380,7 @@ public final class Expander {
             Part last = parts.removeLast();
             String stripped = last.text().stripTrailing();
             if (!stripped.isEmpty()) {
-                parts.add(new Part(stripped, last.inserted(), last.trusted()));
+                parts.add(last.withText(stripped));
                 return;
             }
         }

@@ -82,8 +82,9 @@ Comparisons (`<`, `<=`, `>`, `>=`, `==` and `!=`) give `1` for yes and `0` for n
 `a ? b : c` work as in bash. Two things bash lets slide are errors here: a variable that isn't set, and a value that
 isn't a number.
 
-`$((` means math only when it ends with `))`. To start a `$( … )` with a group instead, put a space after `$(`:
-`$( (a ; b) | c )`.
+`$((` is math when the `(` after `$(` closes right before the last `)`. So math that starts with brackets needs
+them inside the outer pair, `$(( (x + 1) * 2 ))`, not `$((x + 1) * 2)`. And a `$( … )` that starts with a group needs
+a space after `$(`: `$( (a ; b) | c )`.
 
 ## Tests: `[ … ]`
 

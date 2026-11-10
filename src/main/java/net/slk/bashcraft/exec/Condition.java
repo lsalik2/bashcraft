@@ -28,14 +28,10 @@ public final class Condition {
      * quote, and always makes a word (even when empty). A word wrapped in one pair of written quotes loses the pair.
      */
     static List<Word> words(Expander.Expansion expansion) {
-        StringBuilder joined = new StringBuilder();
-        for (Expander.Part part : expansion.parts()) {
-            joined.append(part.text());
-        }
-        String all = joined.toString();
+        List<Expander.Part> parts = expansion.parts();
         WordBuilder builder = new WordBuilder();
-        int base = 0;
-        for (Expander.Part part : expansion.parts()) {
+        for (int p = 0; p < parts.size(); p++) {
+            Expander.Part part = parts.get(p);
             String text = part.text();
             if (part.inserted()) {
                 builder.value(text);
@@ -51,17 +47,37 @@ public final class Condition {
                         }
                     } else if (Character.isWhitespace(c)) {
                         builder.finish();
-                    } else if ((c == '"' || c == '\'') && Quotes.opensQuote(all, base + k)) {
+                    } else if ((c == '"' || c == '\'') && opensQuote(parts, p, k)) {
                         builder.openQuote(c);
                     } else {
                         builder.append(c);
                     }
                 }
             }
-            base += text.length();
         }
         builder.finish();
         return builder.words;
+    }
+
+    /**
+     * Whether the written quote at {@code k} in part {@code p} opens, judged as the tokenizer judges the source: by the
+     * written character before it, or, right after a value, by how that value's reference ends ({@code $name} glues,
+     * {@code ${name}} doesn't). So a value can never decide whether a quote opens.
+     */
+    private static boolean opensQuote(List<Expander.Part> parts, int p, int k) {
+        if (k > 0) {
+            return Quotes.opensQuote(parts.get(p).text(), k);
+        }
+        for (int q = p - 1; q >= 0; q--) {
+            Expander.Part before = parts.get(q);
+            if (before.inserted()) {
+                return !before.glued();
+            }
+            if (!before.text().isEmpty()) {
+                return !Character.isLetterOrDigit(before.text().charAt(before.text().length() - 1));
+            }
+        }
+        return true;
     }
 
     private static final class WordBuilder {

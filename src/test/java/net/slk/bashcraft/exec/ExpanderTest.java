@@ -3,6 +3,7 @@ package net.slk.bashcraft.exec;
 import net.slk.bashcraft.pipe.PipeValue;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -179,5 +180,18 @@ class ExpanderTest {
     @Test
     void maskCoversArithmetic() {
         assertEquals("tp @s 000000000000 64 0", Expander.mask("tp @s $(( x + 1 )) 64 0"));
+    }
+
+    @Test
+    void deepNestingStaysCheapAndNeverOverflows() {
+        Expander.PipeInput input = new Expander.PipeInput(PipeValue.of("5"), 1);
+        String piped = "say " + "$(( ".repeat(4500) + "{value}" + " ))".repeat(4500);
+        String deeper = "$(( ".repeat(20000) + "{value} $1" + " ))".repeat(20000);
+        assertTimeoutPreemptively(Duration.ofSeconds(1), () -> {
+            assertEquals("$((…)): nested too deep (max 32)", assertThrows(ExpansionException.class,
+                    () -> Expander.expandParts(piped, vars(), 0, SUB, input)).getMessage());
+            Expander.placesInput(deeper);
+            Expander.hasPositionals(deeper);
+        });
     }
 }

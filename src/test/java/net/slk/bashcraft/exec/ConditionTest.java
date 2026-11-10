@@ -9,7 +9,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ConditionTest {
     private static final Variables V = new VariableTable(
-            new HashMap<>(Map.of("x", "5", "sp", "a b", "e", "", "dash", "-n", "bang", "!", "close", "]", "eq", "=", "q", "\"hi\"")),
+            new HashMap<>(Map.ofEntries(Map.entry("x", "5"), Map.entry("sp", "a b"), Map.entry("e", ""), Map.entry("dash", "-n"),
+                    Map.entry("bang", "!"), Map.entry("close", "]"), Map.entry("eq", "="), Map.entry("q", "\"hi\""),
+                    Map.entry("word", "abc"), Map.entry("minus", "-"), Map.entry("letter", "a"))),
             new HashMap<>(Map.of("round", "3")));
     private static final Expander.Substituter SUB = chain -> chain.strip().equals("echo a b") ? "a b" : "x";
 
@@ -101,5 +103,14 @@ class ConditionTest {
         assertEquals("[ ]: needs a closing ]", err("1 -lt 2"));
         assertEquals("[ ]: needs a closing ]", err(""));
         assertEquals("[ ]: too many words; join tests with && or ||", err("a = a = a ]"));
+    }
+
+    @Test
+    void quotesOpenAsWrittenWhateverTheValueBeforeThem() throws Exception {
+        // ${…} ends in a brace, so the quote after it opens, as the tokenizer reads the source: one word.
+        assertTrue(t("${word}\"b c\" = 'abc\"b c\"' ]"));
+        // $name ends in a letter, so the quote after it is plain text, whatever the value is: three words, never one.
+        assertFalse(t("$minus\"x = y\" ]"));
+        assertFalse(t("$letter\"x = y\" ]"));
     }
 }

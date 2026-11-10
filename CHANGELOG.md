@@ -7,6 +7,8 @@
   names work with or without `$`; a decimal value, like a position, is rounded down to its block.
 - `[ … ]` tests: `=`, `!=`, `-eq`, `-ne`, `-lt`, `-le`, `-gt`, `-ge`, `-z`, `-n`, `-v` and `!`. A false test is
   quiet, so `&&`, `||` and `$?` act on it.
+- A `$( … )` that is one group written without a space, like `$((a ; b))`, now reads as math. Write
+  `$( (a ; b) )` for the group.
 
 ## 1.0.0 — first release
 

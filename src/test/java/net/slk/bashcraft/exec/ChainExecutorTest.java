@@ -1090,4 +1090,31 @@ class ChainExecutorTest {
         assertFalse(result.success());
         assertEquals(List.of(), r.errors);
     }
+
+    @Test
+    void aPlayersValueCantReshapeATestInAnElevatedChain() throws Exception {
+        for (String value : List.of("-", "a")) {
+            FakeRunner r = new FakeRunner();
+            run(r, elevated(Map.of("p", value), Map.of()), "[ $my.p\"x = y\" ] && say one-word || say three-word");
+            assertEquals(List.of("say three-word"), r.ran, value);
+        }
+    }
+
+    @Test
+    void elevatedArithmeticReadsPlayerNumbersAndRefusesText() throws Exception {
+        FakeRunner r = new FakeRunner();
+        run(r, elevated(Map.of("n", "3", "s", "a b"), Map.of()), "say $(( my.n * 2 )) $(( $my.n + 1 )) ; say $(( my.s )) ; say $(( $my.s ))");
+        assertEquals(List.of("say 6 4"), r.ran);
+        assertEquals(List.of("[2] $((…)): \"a b\" is not a number", "[3] " + Expander.NOT_PLAIN), r.errors);
+    }
+
+    @Test
+    void substitutionsInsideArithmeticCountTowardTheBudget() throws Exception {
+        try (DepthGuard.Scope outer = DepthGuard.enter(8).orElseThrow()) {
+            FakeRunner r = new FakeRunner();
+            new ChainExecutor(r, table(), true, 2, 8).execute(NodeParser.parse("say $(( $(echo 1 ; echo 2) + 1 ))", NodeParser.Mode.SH, 32));
+            assertEquals(List.of("1", "2"), r.echoed);
+            assertEquals(List.of("too many commands across nested chains (max 2)"), r.errors);
+        }
+    }
 }
