@@ -22,13 +22,34 @@ public final class ChainFormatter {
             }
             case Node.Group group -> "(" + toSh(group.body()) + ")";
             case Node.Background background -> toSh(background.body()) + " &";
+            case Node.If branches -> {
+                StringBuilder out = new StringBuilder();
+                for (Node.Branch branch : branches.branches()) {
+                    out.append(out.isEmpty() ? "if " : "elif ").append(list(branch.test())).append("then ").append(list(branch.body()));
+                }
+                if (branches.otherwise() != null) {
+                    out.append("else ").append(list(branches.otherwise()));
+                }
+                yield out.append("fi").toString();
+            }
+            case Node.For loop -> "for " + loop.name() + " in " + escape(loop.words().text()) + " ; do " + list(loop.body()) + "done";
+            case Node.While loop -> (loop.until() ? "until " : "while ") + list(loop.test()) + "do " + list(loop.body()) + "done";
         };
     }
 
-    /** Escapes text; text that itself starts with '/' gets one more, since the parser strips one. */
+    /** A list as it stands before a word like {@code then} or {@code done}: ended by its own {@code &}, or by {@code ;}. */
+    private static String list(Node node) {
+        Node last = node instanceof Node.Sequence sequence ? sequence.items().getLast() : node;
+        return toSh(node) + (last instanceof Node.Background ? " " : " ; ");
+    }
+
+    /**
+     * Escapes text; text that itself starts with '/' gets one more, since the parser strips one, and so does a command
+     * named like a word such as {@code done}, which a slash keeps a command.
+     */
     private static String command(String text) {
         String escaped = escape(text);
-        return text.startsWith("/") ? "/" + escaped : escaped;
+        return text.startsWith("/") || Tokenizer.keywordAt(text, 0) != null ? "/" + escaped : escaped;
     }
 
     /** Backslash-escapes {@code & | ; \ ( )} outside quoted spans, using the tokenizer's own quote rule. */

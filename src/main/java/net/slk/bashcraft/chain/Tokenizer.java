@@ -1,15 +1,27 @@
 package net.slk.bashcraft.chain;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Splits a command line into text runs and operators (spec §3). Knows quoting and escapes, where {@code (} opens a
  * group (at a command position, optionally after {@code /}) and when {@code )} closes one (no unmatched {@code (} in
- * the current command's text, and a group is open).
+ * the current command's text, and a group is open). In {@code /sh} syntax it also knows bash's reserved words, which
+ * count only at a command position (spec D2 §2).
  */
 final class Tokenizer {
-    enum Kind { TEXT, AND, OR, PIPE, SEQ, BACKGROUND, OPEN, CLOSE, END }
+    enum Kind {
+        TEXT, AND, OR, PIPE, SEQ, BACKGROUND, OPEN, CLOSE, END,
+        IF, THEN, ELIF, ELSE, FI, FOR, WHILE, UNTIL, DO, DONE
+    }
+
+    private static final Map<String, Kind> KEYWORDS = EnumSet.range(Kind.IF, Kind.DONE).stream()
+            .collect(Collectors.toUnmodifiableMap(kind -> kind.name().toLowerCase(Locale.ROOT), kind -> kind));
 
     /** @param column 1-based column of the token (for text: of its first non-space character) */
     /** @param start index of the token's first character (for text: first non-space); @param end exclusive */
@@ -67,6 +79,12 @@ final class Tokenizer {
                 if (open >= 0) {
                     emit(Kind.OPEN, "(", open, 1);
                     i = open + 1;
+                    continue;
+                }
+                String word = mode == NodeParser.Mode.SH ? keywordAt(input, i) : null;
+                if (word != null) {
+                    emit(KEYWORDS.get(word), word, i, word.length());
+                    i += word.length();
                     continue;
                 }
                 commandStart = false;
@@ -155,6 +173,23 @@ final class Tokenizer {
         return -1;
     }
 
+    static Set<String> keywords() {
+        return KEYWORDS.keySet();
+    }
+
+    /** The reserved word that starts at {@code i}, up to a space, {@code ; & | ( )} or the end; null when there is none. */
+    static String keywordAt(String text, int i) {
+        int end = i;
+        while (end < text.length() && text.charAt(end) >= 'a' && text.charAt(end) <= 'z') {
+            end++;
+        }
+        if (end < text.length() && !Character.isWhitespace(text.charAt(end)) && ";&|()".indexOf(text.charAt(end)) < 0) {
+            return null;
+        }
+        String word = text.substring(i, end);
+        return KEYWORDS.containsKey(word) ? word : null;
+    }
+
     private Kind operatorAt(int i) {
         if (input.startsWith("&&", i)) return Kind.AND;
         if (input.startsWith("||", i)) return Kind.OR;
@@ -197,7 +232,10 @@ final class Tokenizer {
         } else if (kind == Kind.CLOSE) {
             groups--;
         }
-        commandStart = kind != Kind.CLOSE;
+        commandStart = switch (kind) {
+            case CLOSE, FI, DONE, FOR -> false;
+            default -> true;
+        };
     }
 
     private void flushText() {

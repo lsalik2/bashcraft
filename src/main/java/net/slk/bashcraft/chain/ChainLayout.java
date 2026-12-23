@@ -9,7 +9,11 @@ import java.util.Optional;
  * still yields the spans before the first error, plus that error.
  */
 public record ChainLayout(List<Span> spans, Optional<ChainSyntaxException> error) {
-    public enum Kind { COMMAND, OPERATOR, GROUP_OPEN, GROUP_CLOSE }
+    /**
+     * KEYWORD: a word like {@code then} that a command follows; KEYWORD_END: {@code fi}, {@code done} (an operator
+     * follows) and {@code for} (its WORDS follow, the name and the list, which aren't a command).
+     */
+    public enum Kind { COMMAND, OPERATOR, GROUP_OPEN, GROUP_CLOSE, KEYWORD, KEYWORD_END, WORDS }
 
     /** {@code [start, end)} in the line given to {@link #of}. Command spans exclude the leading slash and whitespace. */
     public record Span(Kind kind, int start, int end) {}
@@ -26,14 +30,18 @@ public record ChainLayout(List<Span> spans, Optional<ChainSyntaxException> error
         String text = line.substring(from);
         Tokenizer.Result result = Tokenizer.tokenizeLenient(text, mode);
         List<Span> spans = new ArrayList<>();
+        Tokenizer.Kind previous = null;
         for (Tokenizer.Token token : result.tokens()) {
             Kind kind = switch (token.kind()) {
-                case TEXT -> Kind.COMMAND;
+                case TEXT -> previous == Tokenizer.Kind.FOR ? Kind.WORDS : Kind.COMMAND;
                 case OPEN -> Kind.GROUP_OPEN;
                 case CLOSE -> Kind.GROUP_CLOSE;
                 case AND, OR, PIPE, SEQ, BACKGROUND -> Kind.OPERATOR;
+                case IF, THEN, ELIF, ELSE, WHILE, UNTIL, DO -> Kind.KEYWORD;
+                case FI, DONE, FOR -> Kind.KEYWORD_END;
                 case END -> null;
             };
+            previous = token.kind();
             if (kind == null) {
                 continue;
             }
@@ -102,7 +110,8 @@ public record ChainLayout(List<Span> spans, Optional<ChainSyntaxException> error
 
     /**
      * Whether a command may start at {@code cursor} (so suggesting command names makes sense): not right after a
-     * {@code )}, where only an operator can follow, and not inside an operator.
+     * {@code )} or {@code done}, where only an operator can follow, not inside an operator or a word like {@code then},
+     * and not in a {@code for}'s name and list.
      */
     public boolean commandCanStartAt(int cursor) {
         Window window = window(cursor);
@@ -119,8 +128,9 @@ public record ChainLayout(List<Span> spans, Optional<ChainSyntaxException> error
             return true;
         }
         return switch (before.kind()) {
-            case GROUP_CLOSE -> false;
+            case GROUP_CLOSE, KEYWORD_END, WORDS -> false;
             case OPERATOR -> cursor >= before.end();
+            case KEYWORD -> cursor > before.end();
             default -> true;
         };
     }

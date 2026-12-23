@@ -16,7 +16,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/** Runs a chain's syntax tree with bash semantics (spec §5): && / || / ; by status, | feeds extracted values forward, groups nest. */
+/**
+ * Runs a chain's syntax tree with bash semantics (spec §5): && / || / ; by status, | feeds extracted values forward,
+ * groups nest, if picks a branch and loops repeat (spec D2 §5).
+ */
 public final class ChainExecutor {
     /**
      * Words that make a command run other commands from its text: a nested sh, execute/return … run, function (whose
@@ -78,6 +81,23 @@ public final class ChainExecutor {
             case Node.Sequence sequence -> sequence.items().forEach(item -> number(item, numbers));
             case Node.Group group -> number(group.body(), numbers);
             case Node.Background background -> number(background.body(), numbers);
+            case Node.If branches -> {
+                for (Node.Branch branch : branches.branches()) {
+                    number(branch.test(), numbers);
+                    number(branch.body(), numbers);
+                }
+                if (branches.otherwise() != null) {
+                    number(branches.otherwise(), numbers);
+                }
+            }
+            case Node.For loop -> {
+                number(loop.words(), numbers);
+                number(loop.body(), numbers);
+            }
+            case Node.While loop -> {
+                number(loop.test(), numbers);
+                number(loop.body(), numbers);
+            }
         }
     }
 
@@ -88,6 +108,9 @@ public final class ChainExecutor {
             case Node.Sequence sequence -> firstCommand(sequence.items().getFirst());
             case Node.Group group -> firstCommand(group.body());
             case Node.Background background -> firstCommand(background.body());
+            case Node.If branches -> firstCommand(branches.branches().getFirst().test());
+            case Node.For loop -> loop.words();
+            case Node.While loop -> firstCommand(loop.test());
         };
     }
 
@@ -98,7 +121,7 @@ public final class ChainExecutor {
     public ExecResult execute(Node root) {
         Map<Node.Command, Integer> numbers = new IdentityHashMap<>();
         number(root, numbers);
-        Outcome outcome = new Run(new RunState(numbers, root.commandCount() > 1, null, 0), null).node(root, null, false);
+        Outcome outcome = new Run(new RunState(numbers, root.commandCount() > 1, null, 0), null, false).node(root, null, false);
         Halt halt = outcome.halt();
         if (halt != null && !halt.stopped()) {
             try {
@@ -149,7 +172,7 @@ public final class ChainExecutor {
                     state.lastStatus = outcome.result().success() ? 0 : 1;
                 }
                 previous = state;
-                outcome = runs.computeIfAbsent(state, s -> new Run(s, null)).continueSequence(frame.sequence(), frame.next(), outcome, false);
+                outcome = runs.computeIfAbsent(state, s -> new Run(s, null, false)).goOn(frame, outcome);
                 Halt halt = outcome.halt();
                 if (halt != null) {
                     if (!halt.stopped()) {
@@ -177,10 +200,28 @@ public final class ChainExecutor {
         return frames.stream().map(frame -> frame.withState(copies.computeIfAbsent(frame.state(), state -> state.atLevel(state.level)))).toList();
     }
 
-    /** A list a paused chain was inside: run its items from {@code next} on, after {@code status}. */
-    record Frame(Node.Sequence sequence, int next, ExecResult status, String lastCommand, RunState state) {
+    /** How a list, an {@code if} or a loop goes on once the part of it that paused has finished. */
+    sealed interface Step {
+        /** Run the list's items from {@code next} on. */
+        record Items(Node.Sequence sequence, int next) implements Step {}
+
+        /** The test of branch {@code tested} has finished: run its body, or go on to the next branch. */
+        record Tested(Node.If branches, int tested) implements Step {}
+
+        /** Run the loop for its words from {@code next} on. */
+        record Words(Node.For loop, List<String> words, int next) implements Step {}
+
+        /** The loop's test has finished; {@code last} is what its last pass did, null before the first. */
+        record LoopTested(Node.While loop, Outcome last) implements Step {}
+
+        /** A pass of the loop has finished: test again. */
+        record Passed(Node.While loop) implements Step {}
+    }
+
+    /** Something a paused chain was inside: what to do there next, after {@code status}; {@code testing} as in {@link Run}. */
+    record Frame(Step step, ExecResult status, String lastCommand, RunState state, boolean testing) {
         Frame withState(RunState other) {
-            return new Frame(sequence, next, status, lastCommand, other);
+            return new Frame(step, status, lastCommand, other, testing);
         }
     }
 
@@ -238,7 +279,7 @@ public final class ChainExecutor {
         }
     }
 
-    /** The rightmost command, the one the append rule gives {@code " $@"}. */
+    /** The rightmost command, the one the append rule gives {@code " $@"}; null when an {@code if} or a loop comes last. */
     private static Node.Command lastCommand(Node node) {
         return switch (node) {
             case Node.Command command -> command;
@@ -246,10 +287,11 @@ public final class ChainExecutor {
             case Node.Sequence sequence -> lastCommand(sequence.items().getLast());
             case Node.Group group -> lastCommand(group.body());
             case Node.Background background -> lastCommand(background.body());
+            case Node.If _, Node.For _, Node.While _ -> null;
         };
     }
 
-    /** The node with {@code target} (by identity) replaced by {@code replacement}. */
+    /** The node with {@code target}, its {@link #lastCommand} (by identity), replaced by {@code replacement}. */
     private static Node replace(Node node, Node.Command target, Node.Command replacement) {
         return switch (node) {
             case Node.Command command -> command == target ? replacement : command;
@@ -258,20 +300,35 @@ public final class ChainExecutor {
                     sequence.joins());
             case Node.Group group -> new Node.Group(replace(group.body(), target, replacement));
             case Node.Background background -> new Node.Background(replace(background.body(), target, replacement));
+            // The last command is never inside one of these.
+            case Node.If _, Node.For _, Node.While _ -> node;
         };
     }
 
     /** A value piped into a node, the producing command's numeric result ({result}), and the items grep/each work on. */
     private record Piped(PipeValue value, int result, List<String> items) {}
 
-    /** What running a node produced; lastCommand is the text of the last command that ran; halt is set when it paused or stopped. */
-    private record Outcome(ExecResult result, String lastCommand, Halt halt) {
+    /**
+     * What running a node produced; lastCommand is the text of the last command that ran; halt is set when it paused or
+     * stopped. {@code refused}: BashCraft didn't run that command (it can't be expanded or read, or is over the limit), so
+     * a loop would only repeat the error.
+     */
+    private record Outcome(ExecResult result, String lastCommand, Halt halt, boolean refused) {
         Outcome(ExecResult result, String lastCommand) {
             this(result, lastCommand, null);
         }
 
+        Outcome(ExecResult result, String lastCommand, Halt halt) {
+            this(result, lastCommand, halt, false);
+        }
+
         Outcome halted(Halt other) {
-            return new Outcome(result, lastCommand, other);
+            return new Outcome(result, lastCommand, other, refused);
+        }
+
+        /** Whether the last command never ran: BashCraft refused it, or Minecraft couldn't read it. */
+        boolean neverRan() {
+            return refused || result.unread();
         }
     }
 
@@ -279,12 +336,13 @@ public final class ChainExecutor {
         private final RunState state;
         /** Why a sleep can't pause here ("inside a pipe", …), or null where it can. */
         private String noPause;
-        private boolean budgetExceeded;
-        private boolean expansionFailed;
+        /** Whether this is (part of) the test of an if, while or until. */
+        private boolean testing;
 
-        Run(RunState state, String noPause) {
+        Run(RunState state, String noPause, boolean testing) {
             this.state = state;
             this.noPause = noPause;
+            this.testing = testing;
         }
 
         Outcome node(Node node, Piped input, boolean feedsPipe) {
@@ -294,7 +352,30 @@ public final class ChainExecutor {
                 case Node.Sequence sequence -> sequence(sequence, input, feedsPipe);
                 case Node.Group group -> node(group.body(), input, feedsPipe);
                 case Node.Background background -> background(background, input, feedsPipe);
+                case Node.If branches -> branches(branches, 0, null, input, feedsPipe);
+                case Node.For loop -> forLoop(loop, input, feedsPipe);
+                case Node.While loop -> whileLoop(loop, null, null, input, feedsPipe);
             };
+        }
+
+        /** Goes on where {@code frame} left off, after {@code outcome}, what the part that paused came to. */
+        Outcome goOn(Frame frame, Outcome outcome) {
+            testing = frame.testing();
+            return switch (frame.step()) {
+                case Step.Items at -> continueSequence(at.sequence(), at.next(), outcome, false);
+                case Step.Tested at -> branches(at.branches(), at.tested(), outcome, null, false);
+                case Step.Words at -> passes(at.loop(), at.words(), at.next(), outcome, false);
+                case Step.LoopTested at -> whileLoop(at.loop(), outcome, at.last(), null, false);
+                case Step.Passed at -> outcome.refused() ? outcome : whileLoop(at.loop(), null, outcome, null, false);
+            };
+        }
+
+        /** {@code outcome}, which halted: if it paused, {@code step} is how to go on from here. */
+        private Outcome waiting(Outcome outcome, Step step) {
+            if (!outcome.halt().stopped()) {
+                outcome.halt().frames().add(new Frame(step, outcome.result(), outcome.lastCommand(), state, testing));
+            }
+            return outcome;
         }
 
         /** A piped value goes to the first item only. Any item may run last, so all hide output when the result feeds a pipe. */
@@ -309,10 +390,7 @@ public final class ChainExecutor {
         Outcome continueSequence(Node.Sequence sequence, int from, Outcome status, boolean feedsPipe) {
             for (int i = from; ; i++) {
                 if (status.halt() != null) {
-                    if (!status.halt().stopped() && i < sequence.items().size()) {
-                        status.halt().frames().add(new Frame(sequence, i, status.result(), status.lastCommand(), state));
-                    }
-                    return status;
+                    return i < sequence.items().size() ? waiting(status, new Step.Items(sequence, i)) : status;
                 }
                 if (i == sequence.items().size()) {
                     return status;
@@ -326,6 +404,156 @@ public final class ChainExecutor {
                     status = node(sequence.items().get(i), null, feedsPipe);
                 }
             }
+        }
+
+        /** Runs the test of an if or a loop: what {@code /execute if} says about its outcome is hidden (spec D2 §5.4). */
+        private Outcome runTest(Node test, Piped input, boolean feedsPipe) {
+            boolean outer = testing;
+            testing = true;
+            try {
+                return node(test, input, feedsPipe);
+            } finally {
+                testing = outer;
+            }
+        }
+
+        /** What an if without a branch to run, or a loop without a pass, comes to: success, as in bash. */
+        private Outcome nothingRan(String lastCommand) {
+            state.lastStatus = 0;
+            return new Outcome(new ExecResult(true, 1, List.of()), lastCommand);
+        }
+
+        /**
+         * if … elif … else … fi, from branch {@code from} on (spec D2 §5). A piped value goes to the first test.
+         *
+         * @param tested what that branch's test came to, or null to run it
+         */
+        private Outcome branches(Node.If node, int from, Outcome tested, Piped input, boolean feedsPipe) {
+            Outcome test = tested;
+            for (int i = from; i < node.branches().size(); i++) {
+                Node.Branch branch = node.branches().get(i);
+                if (i > from || test == null) {
+                    test = runTest(branch.test(), i == 0 ? input : null, feedsPipe);
+                }
+                if (test.halt() != null) {
+                    return waiting(test, new Step.Tested(node, i));
+                }
+                if (test.result().success()) {
+                    return node(branch.body(), null, feedsPipe);
+                }
+            }
+            return node.otherwise() == null ? nothingRan(test.lastCommand()) : node(node.otherwise(), null, feedsPipe);
+        }
+
+        /** for NAME in WORDS: works out the words once, then runs the body for each (spec D2 §4). */
+        private Outcome forLoop(Node.For loop, Piped input, boolean feedsPipe) {
+            Node.Command header = loop.words();
+            List<String> words;
+            try {
+                if (input != null && !Expander.placesInput(header.text())) {
+                    throw new ExpansionException("for: use {value} for the piped value");
+                }
+                words = LoopWords.of(header.text(), variables, state.lastStatus, chain -> {
+                    Piped value = substituteValue(chain);
+                    return new LoopWords.Value(value.value().asArgument(), words(value));
+                }, input == null ? null : new Expander.PipeInput(input.value(), input.result()), input == null ? null : words(input), state.positionals);
+            } catch (ExpansionException e) {
+                return refuse(e, header);
+            }
+            return words.isEmpty() ? nothingRan(header.text()) : passes(loop, words, 0, null, feedsPipe);
+        }
+
+        /** The words a list gives a for: the items each would get, but a single text's space-separated pieces. */
+        private static List<String> words(Piped piped) {
+            return piped.items().size() == 1 && !(piped.value() instanceof PipeValue.Items) ? LoopWords.pieces(piped.items().getFirst()) : piped.items();
+        }
+
+        /** A for's passes from word {@code from} on; {@code last} is what the pass before came to, null before the first. */
+        private Outcome passes(Node.For loop, List<String> words, int from, Outcome last, boolean feedsPipe) {
+            Variables.Ref variable = Variables.ref(loop.name(), Variables.Scope.ANY);
+            for (int i = from; ; i++) {
+                if (last != null && last.halt() != null) {
+                    return i < words.size() ? waiting(last, new Step.Words(loop, words, i)) : last;
+                }
+                if (i == words.size() || (last != null && last.refused())) {
+                    return last;
+                }
+                try {
+                    variables.set(variable.scope(), variable.name(), words.get(i));
+                } catch (ExpansionException e) {
+                    return refuse(e, loop.words());
+                }
+                int before = DepthGuard.spent();
+                last = node(loop.body(), null, feedsPipe);
+                if (last.halt() == null && !countPass(before)) {
+                    return tooMany(loop.words());
+                }
+            }
+        }
+
+        /**
+         * while and until (spec D2 §5). A piped value goes to the test, every time.
+         *
+         * @param tested what the test came to, or null to run it
+         * @param last   what the last pass came to, or null before the first
+         */
+        private Outcome whileLoop(Node.While loop, Outcome tested, Outcome last, Piped input, boolean feedsPipe) {
+            Outcome test = tested;
+            while (true) {
+                int before = DepthGuard.spent();
+                if (test == null) {
+                    test = runTest(loop.test(), input, feedsPipe);
+                }
+                if (test.halt() != null) {
+                    return waiting(test, new Step.LoopTested(loop, last));
+                }
+                if (test.neverRan()) {
+                    // until would run it again up to the limit. The loop didn't end by its test, so it failed.
+                    return new Outcome(ExecResult.failure(), test.lastCommand(), null, true);
+                }
+                if (test.result().success() == loop.until()) {
+                    if (last == null) {
+                        return nothingRan(test.lastCommand());
+                    }
+                    state.lastStatus = last.result().success() ? 0 : 1;
+                    return last;
+                }
+                last = node(loop.body(), null, feedsPipe);
+                if (last.halt() != null) {
+                    return waiting(last, new Step.Passed(loop));
+                }
+                if (last.refused()) {
+                    return last;
+                }
+                if (!countPass(before)) {
+                    return tooMany(firstCommand(loop));
+                }
+                test = null;
+            }
+        }
+
+        /** Counts a pass that ran no command as one, so no loop runs for free; false when that is over the limit. */
+        private boolean countPass(int spentBefore) {
+            return DepthGuard.spent() != spentBefore || DepthGuard.spend(maxTotalCommands);
+        }
+
+        private Outcome tooMany(Node.Command command) {
+            runner.reportError(label(command) + "too many commands across nested chains (max " + maxTotalCommands + ")");
+            return refused(command);
+        }
+
+        /** Says why BashCraft can't run {@code command}; a sleep refused inside its $( … ) has said so and stops the chain. */
+        private Outcome refuse(ExpansionException e, Node.Command command) {
+            if (e instanceof ChainStopped) {
+                return refused(command).halted(Halt.stop());
+            }
+            runner.reportError(label(command) + e.getMessage());
+            return refused(command);
+        }
+
+        private Outcome refused(Node.Command command) {
+            Outcome failed = finish(ExecResult.failure(), command);
+            return new Outcome(failed.result(), failed.lastCommand(), null, true);
         }
 
         /** sleep TIME: pauses the chain (spec C3 §2); a sleep that can't pause stops it. */
@@ -407,22 +635,20 @@ public final class ChainExecutor {
         }
 
         private Outcome command(Node.Command command, Piped input, boolean feedsPipe) {
-            budgetExceeded = false;
-            expansionFailed = false;
             Builtins.Call call = Builtins.classify(command.text());
             if (call.kind() == Builtins.Kind.NONE) {
                 String word = command.text().split("\\s", 2)[0];
                 Optional<String> alias = context.aliases().body(word);
                 if (alias.isPresent()) {
                     Outcome called = callAlias(command, word, alias.get(), input, feedsPipe);
-                    return finish(called.result(), command).halted(called.halt());
+                    finish(called.result(), command);
+                    return new Outcome(called.result(), command.text(), called.halt(), called.refused());
                 }
             }
             String text = call.argument();
             if (call.kind() == Builtins.Kind.TEST && input != null && !Expander.placesInput(text)) {
                 // A test has no end to append a piped value to: it goes in only where {value} says.
-                runner.reportError(label(command) + "[ ]: use {value} for the piped value");
-                return finish(ExecResult.failure(), command);
+                return refuse(new ExpansionException("[ ]: use {value} for the piped value"), command);
             }
             Expander.Expansion expansion = null;
             if (call.kind() != Builtins.Kind.UNSET && call.kind() != Builtins.Kind.EACH && call.kind() != Builtins.Kind.ALIAS
@@ -434,39 +660,32 @@ public final class ChainExecutor {
                             input == null || !takesPipe ? null : new Expander.PipeInput(input.value(), input.result()), state.positionals);
                     text = finalText(call, command.text(), expansion);
                 } catch (ExpansionException e) {
-                    expansionFailed = true;
-                    if (e instanceof ChainStopped) {
-                        // A sleep refused inside $( … ) has said why; the chain stops here.
-                        return finish(ExecResult.failure(), command).halted(Halt.stop());
-                    }
-                    runner.reportError(label(command) + e.getMessage());
-                    return finish(ExecResult.failure(), command);
+                    return refuse(e, command);
                 }
             }
             if (call.kind() == Builtins.Kind.GREP || call.kind() == Builtins.Kind.STORE || call.kind() == Builtins.Kind.EACH
                     || call.kind() == Builtins.Kind.SURFACE) {
                 if (input == null) {
-                    runner.reportError(label(command) + call.kind().name().toLowerCase(java.util.Locale.ROOT) + " needs piped input");
-                    return finish(ExecResult.failure(), command);
+                    return refuse(new ExpansionException(call.kind().name().toLowerCase(java.util.Locale.ROOT) + " needs piped input"), command);
                 }
                 if (call.kind() == Builtins.Kind.EACH) {
                     return each(command, text, input, feedsPipe);
                 }
             }
             if (!DepthGuard.spend(maxTotalCommands)) {
-                budgetExceeded = true;
-                runner.reportError(label(command) + "too many commands across nested chains (max " + maxTotalCommands + ")");
-                return finish(ExecResult.failure(), command);
+                return tooMany(command);
             }
             if (call.kind() == Builtins.Kind.SLEEP) {
                 return sleep(command, text);
             }
+            if (call.kind() == Builtins.Kind.TEST) {
+                return test(command, expansion);
+            }
             String prefix = state.numbered ? label(command) : null;
-            RunOptions options = new RunOptions(feedsPipe && swallowPipedOutput, prefix);
+            RunOptions options = new RunOptions(feedsPipe && swallowPipedOutput, prefix, testing);
             ExecResult result = switch (call.kind()) {
                 case NONE -> runner.run(text, options);
                 case ECHO -> runner.echo(text, options);
-                case TEST -> test(command, expansion);
                 case ASSIGN -> assign(command, call.name(), Builtins.unquote(text.strip()));
                 case UNSET -> unset(command, call.name());
                 case GREP -> grep(command, text, input);
@@ -477,7 +696,7 @@ public final class ChainExecutor {
                 case HISTORY -> history(command, options);
                 case JOBS -> jobs(command, text, options);
                 case KILL -> kill(command, text);
-                case EACH, SLEEP -> throw new IllegalStateException(call.kind() + " is handled above");
+                case TEST, EACH, SLEEP -> throw new IllegalStateException(call.kind() + " is handled above");
             };
             return finish(result, command);
         }
@@ -539,14 +758,13 @@ public final class ChainExecutor {
         }
 
         /** [ … ]: true or false, quietly; a test that can't be read is an error (spec D1 §4.4). */
-        private ExecResult test(Node.Command command, Expander.Expansion expansion) {
+        private Outcome test(Node.Command command, Expander.Expansion expansion) {
             try {
-                return Condition.test(expansion, variables)
+                return finish(Condition.test(expansion, variables)
                         ? new ExecResult(true, false, 1, List.of())
-                        : new ExecResult(false, false, 0, List.of());
+                        : new ExecResult(false, false, 0, List.of()), command);
             } catch (ExpansionException e) {
-                runner.reportError(label(command) + e.getMessage());
-                return ExecResult.failure();
+                return refuse(e, command);
             }
         }
 
@@ -659,13 +877,14 @@ public final class ChainExecutor {
                             // A run without a value adds nothing.
                         }
                     }
-                    if (budgetExceeded || expansionFailed) {
+                    if (outcome.refused()) {
                         // Stop rather than report the same refusal once per item.
                         break;
                     }
                 }
             } finally {
                 noPause = outer;
+                state.numbers.remove(run);
             }
             return finish(new ExecResult(allSucceeded && succeeded > 0, false, succeeded, List.of(), new PipeValue.Items(collected)), command);
         }
@@ -703,6 +922,10 @@ public final class ChainExecutor {
 
         /** Runs the chain inside $( … ) with its output hidden and returns the value extracted from it. */
         private String substitute(String chain) throws ExpansionException {
+            return substituteValue(chain).value().asArgument();
+        }
+
+        private Piped substituteValue(String chain) throws ExpansionException {
             Optional<DepthGuard.Scope> scope = DepthGuard.enter(maxDepth);
             if (scope.isEmpty()) {
                 throw new ExpansionException("$(…) nested deeper than " + maxDepth);
@@ -716,7 +939,7 @@ public final class ChainExecutor {
                 }
                 Map<Node.Command, Integer> innerNumbers = new IdentityHashMap<>();
                 number(node, innerNumbers);
-                Outcome outcome = new Run(new RunState(innerNumbers, false, state.positionals, state.level), "inside $(…)")
+                Outcome outcome = new Run(new RunState(innerNumbers, false, state.positionals, state.level), "inside $(…)", false)
                         .node(node, null, true);
                 if (outcome.halt() != null) {
                     throw new ChainStopped();
@@ -726,7 +949,7 @@ public final class ChainExecutor {
                     throw new ExpansionException("$(…) produced no value");
                 }
                 try {
-                    return piped(result).value().asArgument();
+                    return piped(result);
                 } catch (PipeException e) {
                     throw new ExpansionException("$(…) produced no value");
                 }
@@ -746,45 +969,39 @@ public final class ChainExecutor {
                 words = new Arguments(spans.stream().map(Words.Word::text).toList(),
                         spans.stream().map(word -> expansion.untrustedOverlaps(word.start(), word.end())).toList());
             } catch (ExpansionException e) {
-                expansionFailed = true;
-                if (e instanceof ChainStopped) {
-                    return new Outcome(ExecResult.failure(), command.text(), Halt.stop());
-                }
-                runner.reportError(label(command) + e.getMessage());
-                return new Outcome(ExecResult.failure(), command.text());
+                return refuse(e, command);
             }
             Node node;
             try {
                 node = NodeParser.parse(body, NodeParser.Mode.SH, maxSegments);
             } catch (ChainSyntaxException e) {
-                runner.reportError(label(command) + "alias " + name + ": " + e.getMessage());
-                return new Outcome(ExecResult.failure(), command.text());
+                return refuse(new ExpansionException("alias " + name + ": " + e.getMessage()), command);
             }
             Node.Command appended = null;
             if (!words.words().isEmpty() && !Expander.hasPositionals(body)) {
+                if (lastCommand(node) == null) {
+                    return refuse(new ExpansionException("alias " + name + ": use $1 or $@ to say where its words go"), command);
+                }
                 node = appendArguments(node);
                 appended = lastCommand(node);
             }
             Optional<DepthGuard.Scope> scope = DepthGuard.enter(maxDepth);
             if (scope.isEmpty()) {
-                runner.reportError(label(command) + "aliases nested deeper than " + maxDepth);
-                return new Outcome(ExecResult.failure(), command.text());
+                return refuse(new ExpansionException("aliases nested deeper than " + maxDepth), command);
             }
             try (DepthGuard.Scope ignored = scope.get()) {
                 if (!DepthGuard.spend(maxTotalCommands)) {
-                    budgetExceeded = true;
-                    runner.reportError(label(command) + "too many commands across nested chains (max " + maxTotalCommands + ")");
-                    return new Outcome(ExecResult.failure(), command.text());
+                    return tooMany(command);
                 }
                 Map<Node.Command, Integer> innerNumbers = new IdentityHashMap<>();
                 number(node, innerNumbers);
                 // Inside a pipe, $( … ) or each, the body can't pause either.
-                return new Run(new RunState(innerNumbers, false, words, state.level + 1, appended), noPause)
+                return new Run(new RunState(innerNumbers, false, words, state.level + 1, appended), noPause, testing)
                         .node(node, placesInput ? null : input, feedsPipe);
             }
         }
 
-        /** The append rule: the body's rightmost command gets " $@", so the words go in as values. */
+        /** The append rule: the body's {@link #lastCommand} (it has one) gets " $@", so the words go in as values. */
         private static Node appendArguments(Node node) {
             return switch (node) {
                 case Node.Command command -> new Node.Command(command.text() + " $@");
@@ -792,6 +1009,7 @@ public final class ChainExecutor {
                 case Node.Sequence sequence -> new Node.Sequence(replaceLast(sequence.items()), sequence.joins());
                 case Node.Group group -> new Node.Group(appendArguments(group.body()));
                 case Node.Background background -> new Node.Background(appendArguments(background.body()));
+                case Node.If _, Node.For _, Node.While _ -> throw new IllegalStateException("no last command");
             };
         }
 

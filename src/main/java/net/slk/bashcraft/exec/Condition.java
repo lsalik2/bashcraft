@@ -29,34 +29,19 @@ public final class Condition {
      */
     static List<Word> words(Expander.Expansion expansion) {
         List<Expander.Part> parts = expansion.parts();
-        WordBuilder builder = new WordBuilder();
+        List<Word> words = new ArrayList<>();
+        WordBuilder builder = new WordBuilder(word -> words.add(new Word(word.text(), !word.hasValue() && !word.hasQuote())));
         for (int p = 0; p < parts.size(); p++) {
-            Expander.Part part = parts.get(p);
-            String text = part.text();
-            if (part.inserted()) {
+            String text = parts.get(p).text();
+            if (parts.get(p).inserted()) {
                 builder.value(text);
             } else {
-                for (int k = 0; k < text.length(); k++) {
-                    char c = text.charAt(k);
-                    if (builder.quote != 0) {
-                        builder.append(c);
-                        if (c == '\\' && k + 1 < text.length()) {
-                            builder.append(text.charAt(++k));
-                        } else if (c == builder.quote) {
-                            builder.closeQuote();
-                        }
-                    } else if (Character.isWhitespace(c)) {
-                        builder.finish();
-                    } else if ((c == '"' || c == '\'') && opensQuote(parts, p, k)) {
-                        builder.openQuote(c);
-                    } else {
-                        builder.append(c);
-                    }
-                }
+                int part = p;
+                builder.written(text, 0, text.length(), k -> opensQuote(parts, part, k));
             }
         }
         builder.finish();
-        return builder.words;
+        return words;
     }
 
     /**
@@ -78,57 +63,6 @@ public final class Condition {
             }
         }
         return true;
-    }
-
-    private static final class WordBuilder {
-        final List<Word> words = new ArrayList<>();
-        private final StringBuilder word = new StringBuilder();
-        private boolean started;
-        private boolean hasValue;
-        private boolean hasQuote;
-        private boolean quoteAtStart;
-        private int firstClose = -1;
-        char quote;
-
-        void value(String text) {
-            word.append(text);
-            started = true;
-            hasValue = true;
-        }
-
-        void append(char c) {
-            word.append(c);
-            started = true;
-        }
-
-        void openQuote(char c) {
-            if (!hasQuote && word.isEmpty()) {
-                quoteAtStart = true;
-            }
-            hasQuote = true;
-            quote = c;
-            append(c);
-        }
-
-        void closeQuote() {
-            quote = 0;
-            if (quoteAtStart && firstClose < 0) {
-                firstClose = word.length() - 1;
-            }
-        }
-
-        void finish() {
-            if (started) {
-                String text = word.toString();
-                if (quoteAtStart && firstClose == text.length() - 1) {
-                    text = text.substring(1, text.length() - 1);
-                }
-                words.add(new Word(text, !hasValue && !hasQuote));
-            }
-            word.setLength(0);
-            started = hasValue = hasQuote = quoteAtStart = false;
-            firstClose = -1;
-        }
     }
 
     /** Evaluates a {@code [ … ]} command: the expanded text after {@code [}, closing {@code ]} included. */

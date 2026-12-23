@@ -269,7 +269,7 @@ public final class Expander {
             StringBuilder out = new StringBuilder();
             for (Part part : parts) {
                 out.append(escapeValues && part.inserted() ? escape(part.text()) : part.text());
-                checkLength(out);
+                checkLength(out.length());
             }
             return out.toString();
         }
@@ -315,9 +315,7 @@ public final class Expander {
     private static Expansion expandParts(String text, Variables variables, int lastStatus, Substituter substituter,
                                          PipeInput input, Arguments positionals, int depth, boolean append) throws ExpansionException {
         List<Reference> references = scan(text, input != null, positionals != null);
-        if (references.size() > MAX_REFERENCES) {
-            throw new ExpansionException("too many $ references (max " + MAX_REFERENCES + ")");
-        }
+        checkCount(references);
         List<Part> parts = new ArrayList<>();
         int length = 0;
         boolean placed = false;
@@ -358,9 +356,7 @@ public final class Expander {
             }
             parts.add(part);
             length += reference.start() - last + part.text().length();
-            if (length > MAX_LENGTH) {
-                throw new ExpansionException("expansion longer than " + MAX_LENGTH + " characters");
-            }
+            checkLength(length);
             last = reference.end();
         }
         parts.add(new Part(text.substring(last), false));
@@ -387,7 +383,7 @@ public final class Expander {
     }
 
     /** Player-controlled text in an elevated chain must be plain, so no parser after us can read it as syntax. */
-    private static String checked(String value, boolean untrusted) throws ExpansionException {
+    static String checked(String value, boolean untrusted) throws ExpansionException {
         if (untrusted && !PLAIN.matcher(value).matches()) {
             throw new ExpansionException(NOT_PLAIN);
         }
@@ -418,8 +414,14 @@ public final class Expander {
         return out.toString();
     }
 
-    private static void checkLength(StringBuilder out) throws ExpansionException {
-        if (out.length() > MAX_LENGTH) {
+    static void checkCount(List<Reference> references) throws ExpansionException {
+        if (references.size() > MAX_REFERENCES) {
+            throw new ExpansionException("too many $ references (max " + MAX_REFERENCES + ")");
+        }
+    }
+
+    static void checkLength(long length) throws ExpansionException {
+        if (length > MAX_LENGTH) {
             throw new ExpansionException("expansion longer than " + MAX_LENGTH + " characters");
         }
     }

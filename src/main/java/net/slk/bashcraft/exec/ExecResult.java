@@ -12,10 +12,15 @@ import java.util.List;
  * @param errored the command failed to parse or threw; a result of 0 or less without an error is not an error
  * @param output  success messages, captured whether or not they were shown
  * @param value   a ready-made pipe value (builtins), used instead of extracting one from {@code output}; may be null
+ * @param unread  the command never ran: Minecraft couldn't read it (a typo, no permission) or it isn't allowed in a chain
  */
-public record ExecResult(boolean success, boolean errored, int result, List<Feedback> output, PipeValue value) {
+public record ExecResult(boolean success, boolean errored, int result, List<Feedback> output, PipeValue value, boolean unread) {
     public ExecResult {
         output = List.copyOf(output);
+    }
+
+    public ExecResult(boolean success, boolean errored, int result, List<Feedback> output, PipeValue value) {
+        this(success, errored, result, output, value, false);
     }
 
     public ExecResult(boolean success, boolean errored, int result, List<Feedback> output) {
@@ -29,5 +34,10 @@ public record ExecResult(boolean success, boolean errored, int result, List<Feed
 
     public static ExecResult failure() {
         return new ExecResult(false, true, 0, List.of(), null);
+    }
+
+    /** A command that never ran. */
+    public static ExecResult unreadable() {
+        return new ExecResult(false, true, 0, List.of(), null, true);
     }
 }

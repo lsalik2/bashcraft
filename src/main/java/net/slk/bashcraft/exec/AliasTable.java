@@ -1,5 +1,7 @@
 package net.slk.bashcraft.exec;
 
+import net.slk.bashcraft.chain.NodeParser;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -8,12 +10,16 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** Two alias sets with the scope rules, name rules and limits (spec C4 §2). */
 public final class AliasTable implements Aliases {
     public static final int MAX_ALIASES = 64;
     public static final int MAX_BODY = 1024;
-    public static final Set<String> BUILTIN_WORDS = Set.of("alias", "unalias", "echo", "unset", "grep", "store", "each", "surface", "history", "sh", "sleep", "jobs");
+    /** BashCraft's own words, those of {@code if} and loops included: never alias names. */
+    public static final Set<String> BUILTIN_WORDS = Stream.concat(NodeParser.keywords().stream(), Stream.of("alias", "unalias", "echo", "unset",
+            "grep", "store", "each", "surface", "history", "sh", "sleep", "jobs")).collect(Collectors.toUnmodifiableSet());
     public static final int MAX_CALLABLE = 128;
     private static final Pattern NAME = Pattern.compile("[a-z_][a-z0-9_-]{0,31}");
 

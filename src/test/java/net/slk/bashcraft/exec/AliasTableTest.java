@@ -40,6 +40,15 @@ class AliasTableTest {
         assertEquals("alias name sh is already a command", assertThrows(ExpansionException.class, () -> table.define(true, "sh", "say")).getMessage());
         assertEquals("alias name sleep is already a command", assertThrows(ExpansionException.class, () -> table.define(false, "sleep", "say")).getMessage());
         assertEquals("alias name jobs is already a command", assertThrows(ExpansionException.class, () -> table.define(false, "jobs", "say")).getMessage());
+        assertEquals("alias name done is already a command", assertThrows(ExpansionException.class, () -> table.define(false, "done", "say")).getMessage());
+    }
+
+    @Test
+    void anOldAliasNamedLikeALoopWordCanStillBeRemoved() throws Exception {
+        AliasTable table = typed(new java.util.HashMap<>(Map.of("done", "say")), Map.of());
+        assertTrue(table.body("done").isEmpty());
+        table.remove(false, "done");
+        assertEquals(List.of(), table.listing());
     }
 
     @Test
