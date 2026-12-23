@@ -55,6 +55,8 @@ That's one ordinary `/say`: nothing after the `;` starts with `/`, so it isn't a
   `/say I love you && (hug)` is still a plain `/say`.
 - A plain Minecraft client may colour such a line red as you type it; it is still sent and runs. The
   [client companion](08-client-companion.md) colours it properly.
+- `if`, `for`, `while` and `until` need `/sh`, since their words aren't commands. See
+  [If and loops](14-if-and-loops.md).
 - `&` (background) also needs a `/` after it here, like the other operators.
 - Macro lines in functions (`$…`) are never treated as chains, because a macro value could otherwise add commands to
   the line.

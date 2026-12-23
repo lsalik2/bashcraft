@@ -14,6 +14,7 @@ timers — from chat, command blocks or functions, without anything new to insta
 - **Pipes** — `|` passes a result along: find a village, land on its surface, teleport there.
 - **Variables** — remember values in one line and use them in the next, even after a restart.
 - **Math and tests** — `$(( … ))` works out sums; `[ … ]` compares values, so `&&` and `||` can act on them.
+- **If and loops** — `if` picks what to run; `for`, `while` and `until` repeat it, with pauses if you like.
 - **Timers** — `sleep` pauses a chain without freezing the game; `&` lets a timer run on its own.
 - **Aliases** — name a chain and use it like a command, with arguments.
 - **Groups** — `( … )` bundles commands so an operator applies to all of them.
@@ -28,6 +29,7 @@ Try them in a creative world with cheats on — `tp`, `locate` and `surface` nee
 /sh locate structure #village | surface | tp @s
 /sh home="0 100 0" ; tp @s $home
 /sh echo 3 ; sleep 1s ; echo 2 ; sleep 1s ; echo 1
+/sh for p in $(list) ; do give $p minecraft:apple ; done
 /sh alias up = tp @s ~ ~10 ~
 /sh (up && echo going up) || echo could not go up
 ```
@@ -71,6 +73,7 @@ The [guide](docs/guide/README.md) teaches everything step by step, with snippets
 11. [Configuration](docs/guide/11-configuration.md)
 12. [Cookbook](docs/guide/12-cookbook.md)
 13. [Troubleshooting](docs/guide/13-troubleshooting.md)
+14. [If and loops](docs/guide/14-if-and-loops.md)
 
 ## Configuration
 

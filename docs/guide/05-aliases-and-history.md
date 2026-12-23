@@ -51,6 +51,9 @@ If the body uses no `$1`, `$@` or `$#` at all, whatever you type after the alias
 
 You'll see `HEY there everyone`.
 
+A body that ends with `fi` or `done` (see [If and loops](14-if-and-loops.md)) has no last command to add them to, so
+say where they go with `$1` or `$@`.
+
 ## List and remove
 
 **Give it a try!**
@@ -90,7 +93,7 @@ with PREFIX, and `history` lists them.
 ## Rules and limits
 
 - Alias names: lowercase letters, digits, `_` and `-`, starting with a letter or `_`, up to 32 characters. A name
-  can't be an existing command or a BashCraft word (`alias`, `echo`, `sleep`, `jobs` …): `alias name NAME is already a
+  can't be an existing command or a BashCraft word (`alias`, `echo`, `sleep`, `if`, `done` …): `alias name NAME is already a
   command`.
 - Up to 64 aliases per set; a body up to 1024 characters and 32 commands (`maxSegments`). The body is checked when you
   define it and isn't expanded until the alias runs.

@@ -59,13 +59,15 @@ class DocsTest {
     void flagsWhatBreaksTheSnippetContract() {
         GuideSnippets.Snippet bad = new GuideSnippets.Snippet("p.md", 1, List.of(
                 "sh echo no slash", "/sh echo hi && say hi", "/sh alias x = 'msg @a hi'", "/sh echo a # note",
-                "/sh sleep 6s ; echo late", "/sh locate structure #village | tp @s"), false);
+                "/sh sleep 6s ; echo late", "/sh locate structure #village | tp @s",
+                "/sh for p in a ; do say $p ; done", "/sh echo do me a favour"), false);
         assertEquals(List.of(
                 "p.md:1: line 1 must start with /: sh echo no slash",
                 "p.md:1: line 2 uses say in a typed chain (refused there): /sh echo hi && say hi",
                 "p.md:1: line 3 uses msg in a typed chain (refused there): /sh alias x = 'msg @a hi'",
                 "p.md:1: line 4 uses # as a comment (chains have no comments): /sh echo a # note",
-                "p.md:1: line 5 sleeps 120 ticks (keep sleeps to 100 ticks a line): /sh sleep 6s ; echo late"),
+                "p.md:1: line 5 sleeps 120 ticks (keep sleeps to 100 ticks a line): /sh sleep 6s ; echo late",
+                "p.md:1: line 7 uses say in a typed chain (refused there): /sh for p in a ; do say $p ; done"),
                 GuideSnippets.problems(bad));
         GuideSnippets.Snippet refusal = new GuideSnippets.Snippet("p.md", 1, List.of("/sh say hi"), true);
         assertEquals(List.of(), GuideSnippets.problems(refusal), "a snippet that shows the refusal may use say");

@@ -6,7 +6,7 @@ client too and, on servers that run BashCraft, the chat box understands chains w
 ## What it adds
 
 - **Colours.** Each command in a chain is highlighted the way Minecraft highlights a single command — no red after
-  `&&` — and operators and brackets get their own colour.
+  `&&` — and operators, brackets and words like `then` and `done` get their own colour.
 - **Error hints.** BashCraft syntax errors (a stray `&&`, an unmatched bracket) show above the chat box before you
   send the line.
 - **Tab completion** for the command you're typing, also inside `/sh …` lines, after operators, and in command blocks.

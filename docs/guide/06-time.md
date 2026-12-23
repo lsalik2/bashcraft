@@ -56,6 +56,8 @@ An alias that calls itself after a `sleep` repeats until you stop it.
 /sh kill %1
 ```
 
+A loop can repeat too, without an alias, and can stop by itself: see [If and loops](14-if-and-loops.md).
+
 ## Rules and limits
 
 - `sleep` takes at least 1 tick and at most `maxSleepTicks` (72000, one hour, by default).

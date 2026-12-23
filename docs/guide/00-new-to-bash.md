@@ -84,6 +84,16 @@ The red error is the point: `give` failed, so the `echo` after `||` ran.
 /sh apples=3 ; echo three bags hold $(( apples * 3 )) apples
 ```
 
+## Do it again: `for`
+
+`for` runs the same commands once for each word in a list.
+
+**Give it a try!**
+
+```text
+/sh for pet in cat dog parrot ; do echo I have a $pet ; done
+```
+
 ## Wait a moment: `sleep`
 
 `sleep` pauses the rest of a line without freezing the game.

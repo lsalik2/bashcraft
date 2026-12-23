@@ -49,6 +49,22 @@ up. Decimals are fine in values (they're rounded down to the block), but numbers
 `-eq`, `-ne`, `-lt`, `-le`, `-gt` and `-ge` compare numbers, and both sides must be numbers; `=` and `!=` compare
 text. `<` and `>` aren't used in `[ … ]`, though they work inside `$(( … ))`.
 
+## `'if' needs '; then'` or `'for' needs '; done'`
+
+An `if` or a loop isn't finished. Its words only count where a command could start, so each needs a `;` before it:
+`if [ $x = 1 ] ; then echo one ; fi`. See [If and loops](14-if-and-loops.md).
+
+**Give it a try!**
+<!-- try: errors expected -->
+```text
+/sh if [ 1 = 1 ] then echo one ; fi
+```
+
+## `unexpected 'done'` (or `then`, `fi` …)
+
+That word has no `for`, `while` or `if` before it that it belongs to. If you meant a command or an old alias with that
+name, write a slash before it for a command, and give the alias another name.
+
 ## `chat commands like msg, me and say can't run inside /sh when a player types it`
 
 Messages you type are signed by your client, and text inside `/sh` can't be. Use `echo` for yourself, or `tellraw`
@@ -62,7 +78,8 @@ commands. Write those words yourself in the chain.
 ## `too many commands …` / `aliases nested deeper than N`
 
 The chain ran more commands than `maxTotalCommands`, or aliases called each other more than `maxDepth` levels deep —
-usually an alias that calls itself without a `sleep`. See [Configuration](11-configuration.md).
+usually an alias that calls itself, or a loop that never ends, without a `sleep`. See
+[Configuration](11-configuration.md).
 
 ## `sleep can't run inside a pipe` (or `$( … )`, or `each`)
 
@@ -108,4 +125,4 @@ Use `[ … ]`, which does the same job.
 
 ---
 
-← [Previous: Cookbook](12-cookbook.md) · [Guide index](README.md)
+← [Previous: Cookbook](12-cookbook.md) · [Guide index](README.md) · [Next: If and loops](14-if-and-loops.md) →

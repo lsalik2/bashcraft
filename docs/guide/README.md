@@ -24,3 +24,5 @@ New to bash? Start with page 00. Already know it? Jump straight to page 01.
 11. [Configuration](11-configuration.md) — every setting in `config/bashcraft.json`.
 12. [Cookbook](12-cookbook.md) — ready-made chains to paste and adapt.
 13. [Troubleshooting](13-troubleshooting.md) — what the messages mean, and answers to common questions.
+14. [If and loops](14-if-and-loops.md) — choose with `if`, repeat with `for`, `while` and `until`. Read it any time after
+    page 06.

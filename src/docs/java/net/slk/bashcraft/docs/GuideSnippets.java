@@ -20,7 +20,7 @@ public final class GuideSnippets {
     public static final String HEADING = "**Give it a try!**";
     public static final String ERRORS_EXPECTED = "<!-- try: errors expected -->";
     private static final Pattern CHAT_COMMAND = Pattern.compile(
-            "(?:^/sh\\s+|&&|\\|\\||;|\\||\\(|=\\s*'?)\\s*/?(say|msg|me|teammsg|tell|w)(?=\\s|$|')");
+            "(?:^/sh\\s+|&&|\\|\\||;|\\||\\(|=\\s*'?|;\\s*(?:then|else|do)\\s)\\s*/?(say|msg|me|teammsg|tell|w)(?=\\s|$|')");
     private static final Pattern COMMENT = Pattern.compile("(?:^|\\s)#(?:\\s|$)");
     private static final Pattern SLEEP = Pattern.compile("(?:^|[\\s;&|(/])sleep\\s+([^\\s;&|)]+)");
     private static final int MAX_SLEEP_TICKS = 100;

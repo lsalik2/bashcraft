@@ -122,6 +122,9 @@ check two things, join tests with `&&` or `||`: `[ $x -gt 0 ] && [ $x -lt 10 ]`.
 
 Run it again and the number goes up.
 
+When there's more than one command to choose between, `if` reads better than `&&` and `||`: see
+[If and loops](14-if-and-loops.md).
+
 A value always counts as one word, even with spaces in it or when it's empty, and never as part of the test itself:
 if `$name` holds `-n` or `!`, it's just text being compared. `test` is one of Minecraft's own commands, so BashCraft
 uses only the `[ … ]` form.

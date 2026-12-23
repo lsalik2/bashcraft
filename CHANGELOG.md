@@ -10,6 +10,14 @@
 - A `$( … )` that is one group written without a space, like `$((a ; b))`, now reads as math. Write
   `$( (a ; b) )` for the group.
 
+**If and loops**
+- `if … ; then … ; elif … ; else … ; fi`, `for NAME in … ; do … ; done`, `while` and `until`, in `/sh` lines, aliases
+  and `$( … )`. A loop can `sleep`, and then waits like any timer.
+- `for` goes through words, lists like `$(list)`, and counts with `{1..5}` or `{5..1}`.
+- As the test of an `if`, `while` or `until`, `/execute if` doesn't print "Test passed" or "Test failed".
+- `if`, `then`, `elif`, `else`, `fi`, `for`, `while`, `until`, `do` and `done` are now BashCraft's words in `/sh`: an
+  alias with one of those names no longer runs. Remove it with `unalias` and pick another name.
+
 ## 1.0.0 — first release
 
 **Chains**

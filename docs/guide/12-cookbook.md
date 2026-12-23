@@ -149,6 +149,46 @@ Heal only when you need it. A test compares the decimals Minecraft reports exact
 /sh scoreboard players get @s coins | [ {value} -ge 25 ] && echo you can afford it || echo not enough coins
 ```
 
+## Loops
+
+### An apple for everyone
+
+**Give it a try!**
+
+```text
+/sh for p in $(list) ; do give $p minecraft:apple ; done
+```
+
+### Only if I don't have one
+
+`/execute if items` looks in your inventory, and `if` acts on the answer.
+
+**Give it a try!**
+
+```text
+/sh if execute if items entity @s container.* minecraft:compass ; then echo you have a compass ; else give @s minecraft:compass ; fi
+```
+
+### A staircase
+
+Each step is one block further away and one block higher than the one before.
+
+**Give it a try!**
+
+```text
+/sh for i in {1..6} ; do setblock ~ ~$(( i - 1 )) ~-$i minecraft:stone_bricks ; done
+```
+
+### Blink
+
+Swap a lamp's block a few times, half a second apart.
+
+**Give it a try!**
+
+```text
+/sh for i in {1..3} ; do setblock ~ ~4 ~ minecraft:glowstone ; sleep 0.5s ; setblock ~ ~4 ~ minecraft:glass ; sleep 0.5s ; done
+```
+
 ## Shortcuts
 
 ### Quick home

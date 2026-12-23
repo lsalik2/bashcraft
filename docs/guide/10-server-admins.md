@@ -32,6 +32,8 @@ player who fed it. So values a player controls — their own variables (`$my.x`)
 coordinates** (`312 ~ -1040`). Anything else is refused. That stops a player's text from breaking out of JSON or NBT,
 or adding extra arguments to a command.
 
+A `for` list checks each of its words on its own, so `for p in $(list)` works there.
+
 A plain value still chooses its one argument (`give @s $my.item`), so check values you rely on. In a `[ … ]` test a
 value is only ever compared: it can't act as `!`, `=`, `-z` or any other part of the test, so a player can't change
 what a test checks.
@@ -75,6 +77,9 @@ Values put into a command that can run other commands — `sh …`, anything wit
 | `maxJobsPerPlayer` | 8 | waiting chains one player has |
 | `maxJobs` | 64 | waiting chains on the whole server |
 | `maxServerJobs` | 32 | waiting chains of command blocks, functions, the console and `execute as` together |
+
+A loop can't get around these. Everything it runs counts toward `maxTotalCommands`, a round that runs nothing counts as
+one command, and a loop that waits is a job like any other.
 
 Every setting is described in [Configuration](11-configuration.md).
 
