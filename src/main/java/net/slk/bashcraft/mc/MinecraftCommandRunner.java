@@ -45,7 +45,7 @@ public final class MinecraftCommandRunner implements CommandRunner {
         // /sh's own argument isn't signed, so a player's msg/me/say inside it would bypass chat signing and filtering.
         if (Sources.typist(invoker).isPresent() && SignableCommand.hasSignableArguments(parse)) {
             reportError(prefix(options) + "chat commands like msg, me and say can't run inside /sh when a player types it");
-            return ExecResult.failure();
+            return ExecResult.unreadable();
         }
         boolean complete = isComplete(parse, command);
         runNow(commands, parse, command);
@@ -53,7 +53,7 @@ public final class MinecraftCommandRunner implements CommandRunner {
         if (!reported[0]) {
             // A function without `return` never reports a result. It succeeded if it parsed (vanilla showed any parse error);
             // errors from lines inside it don't fail it, as in vanilla.
-            return new ExecResult(complete, !complete, 0, output);
+            return complete ? new ExecResult(true, false, 0, output) : ExecResult.unreadable();
         }
         return new ExecResult(success[0] && result[0] > 0, !success[0], result[0], output);
     }

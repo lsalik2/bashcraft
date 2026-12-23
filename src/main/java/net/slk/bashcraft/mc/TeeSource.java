@@ -2,6 +2,7 @@ package net.slk.bashcraft.mc;
 
 import net.minecraft.commands.CommandSource;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.slk.bashcraft.exec.RunOptions;
 
 import java.util.ArrayList;
@@ -37,9 +38,18 @@ public final class TeeSource implements CommandSource {
         captured.add(message);
     }
 
+    /** In the test of an if or a loop, "Test passed" and "Test failed" are noise: the branch taken says it (spec D2 §5.4). */
     @Override
     public void sendSystemMessage(Component message) {
-        target.sendSystemMessage(message);
+        if (!(options.test() && isConditionOutcome(message))) {
+            target.sendSystemMessage(message);
+        }
+    }
+
+    /** Whether this is what {@code /execute if} without {@code run} says about its outcome, maybe behind a [n] prefix. */
+    private static boolean isConditionOutcome(Component message) {
+        return message.getContents() instanceof TranslatableContents translatable && translatable.getKey().startsWith("commands.execute.conditional.")
+                || message.getSiblings().stream().anyMatch(TeeSource::isConditionOutcome);
     }
 
     /** Piped segments' success output is hidden from the invoker (it still reaches the admin broadcast and log). */

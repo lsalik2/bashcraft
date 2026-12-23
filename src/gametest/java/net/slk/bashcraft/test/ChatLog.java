@@ -38,6 +38,11 @@ final class ChatLog {
         return RECEIVED.stream().filter(ChatLog::isRed).map(Component::getString).toList();
     }
 
+    /** The text of every message received since the last clear. */
+    static List<String> texts() {
+        return RECEIVED.stream().map(Component::getString).toList();
+    }
+
     static boolean isRed(Component message) {
         boolean[] red = {false};
         message.visit((style, text) -> {

@@ -20,7 +20,8 @@ import java.util.stream.Stream;
 
 /**
  * Per-character styles for a chain in an input box (spec B §5): each command coloured as vanilla colours it, red only
- * where that command fails to parse; operators and group parentheses dark aqua; placeholders light purple.
+ * where that command fails to parse; operators, group parentheses and words like {@code then} dark aqua; placeholders
+ * light purple; a {@code for}'s name and list plain.
  * Computed once per change of the text; {@link #format} runs every frame.
  */
 public final class ChainStyles {
@@ -50,6 +51,9 @@ public final class ChainStyles {
         Arrays.fill(styles, LITERAL);
         String masked = Placeholders.mask(Expander.mask(value));
         for (ChainLayout.Span span : layout.spans()) {
+            if (span.kind() == ChainLayout.Kind.WORDS) {
+                continue;
+            }
             if (span.kind() != ChainLayout.Kind.COMMAND) {
                 fill(styles, span.start(), span.end(), SYNTAX);
                 continue;

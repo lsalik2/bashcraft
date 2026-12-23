@@ -78,6 +78,17 @@ public class BashcraftChatCheck implements FabricClientGameTest {
             context.waitTicks(2);
             check(context.computeOnClient(client -> !ChatProbe.colors(client).contains(ChatProbe.RED)),
                     "sleep, &, jobs and kill %N are not shown as errors");
+            context.runOnClient(client -> ChatProbe.open(client,
+                    "/sh for p in $(list) {1..3} ; do if execute if entity $p ; then tp $p ~ ~1 ~ ; else kill $p ; fi ; done"));
+            context.waitTicks(2);
+            check(context.computeOnClient(client -> !ChatProbe.colors(client).contains(ChatProbe.RED)), "if and loops are not shown as errors");
+            context.runOnClient(client -> ChatProbe.open(client, "/sh for p in "));
+            context.waitTicks(2);
+            check(context.computeOnClient(client -> ChatProbe.completions(client).isEmpty()), "no command is suggested for a for's words");
+            context.runOnClient(client -> ChatProbe.open(client, "/sh while [ 1 ] ; do gamemode "));
+            context.waitFor(client -> ChatProbe.completions(client).contains("creative"), 100);
+            check(context.computeOnClient(client -> ChatProbe.usage(client).getFirst().startsWith("BashCraft: 'while' needs '; done'")),
+                    "an unfinished loop says what it needs");
             context.runOnClient(client -> ChatProbe.open(client, "/tp @s ~ ~ ~"));
             context.waitTicks(2);
             check(context.computeOnClient(client -> !ChatProbe.colors(client).contains(ChatProbe.RED)), "a vanilla line is unchanged");
