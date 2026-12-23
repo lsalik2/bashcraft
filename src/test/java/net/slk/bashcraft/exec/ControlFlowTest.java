@@ -148,14 +148,96 @@ class ControlFlowTest {
     }
 
     @Test
-    void passesThatRunNothingCountToo() throws Exception {
+    void workingOutAForsWordsCountsAsACommand() throws Exception {
         own.put("empty", "");
         String nothing = "for q in $empty ; do a ; done";
         assertFalse(run("while " + nothing + " ; do " + nothing + " ; done").success());
         assertFalse(run("for p in {1..10000} ; do " + nothing + " ; done").success());
-        assertEquals(List.of("[1] too many commands across nested chains (max 40)", "[1] too many commands across nested chains (max 40)"),
+        assertEquals(List.of("[1] too many commands across nested chains (max 40)", "[2] too many commands across nested chains (max 40)"),
                 runner.errors);
-        assertEquals("41", own.get("p"), "the pass after the last allowed one is where it stops");
+        assertEquals("40", own.get("p"), "39 passes fit after the outer list; the next one stops it");
+    }
+
+    @Test
+    void aForThatReachesTheLimitSaysSoOnce() throws Exception {
+        assertFalse(run("for p in {1..100} ; do a ; done").success());
+        assertEquals(BUDGET - 1, runner.ran.size());
+        assertEquals(List.of("[2] too many commands across nested chains (max 40)"), runner.errors);
+    }
+
+    @Test
+    void refusalsReachTheLoopThroughWhateverTheyAreIn() throws Exception {
+        runner.on("list", new ExecResult(true, 2, List.of(Feedback.translatable("commands.list.players", "2 online", 2, 20, "Steve, Alex"))));
+        for (String chain : List.of(
+                "while [ 1 ] ; do if [ $nope -gt 3 ] ; then a ; fi ; done",
+                "until list | each foo $nope ; do a ; done",
+                "while [ 1 ] ; do echo $nope & done",
+                "until echo hi | grep ; do a ; done",
+                "while [ 1 ] ; do unset 1x ; done",
+                "while [ 1 ] ; do x=" + "y".repeat(1025) + " ; done",
+                "while [ 1 ] ; do for p in $nope ; do a ; done ; done")) {
+            runner.errors.clear();
+            assertFalse(run(chain).success(), chain);
+            assertEquals(1, runner.errors.size(), chain + ": " + runner.errors);
+            assertFalse(runner.errors.getFirst().contains("too many commands"), chain);
+        }
+        assertFalse(runner.ran.contains("a"));
+    }
+
+    @Test
+    void anIfWhoseTestCantRunFailsUnlessAnElseRuns() throws Exception {
+        assertFalse(run("if [ $nope = 1 ] ; then a ; fi").success());
+        assertTrue(run("if [ $nope = 1 ] ; then a ; else b ; fi").success());
+        assertEquals(List.of("b"), runner.ran);
+    }
+
+    @Test
+    void aWaitingChainsLoopsHoldABoundedNumberOfWords() throws Exception {
+        own.put("x", "y ".repeat(512).strip());
+        String big = "$x ".repeat(12);
+        run("for a in " + big + " ; do for b in " + big + " ; do sleep 5 ; done ; done");
+        assertEquals(1, jobs.queued.size(), "two lists of 12000 characters fit");
+        run("for a in " + big + " ; do for b in " + big + " ; do for c in " + big + " ; do sleep 5 ; done ; done ; done");
+        assertEquals(1, jobs.queued.size());
+        assertEquals(List.of("[4] the loops of a waiting chain can keep at most 32767 characters of words"), runner.errors);
+        String ranges = "for a in {1..10000} ; do ".repeat(12) + "sleep 5" + " ; done".repeat(12);
+        run(ranges);
+        assertEquals(2, jobs.queued.size(), "a range costs next to nothing to keep");
+    }
+
+    @Test
+    void eachGoesOnPastAnItemAnAliasOrATestRefuses() throws Exception {
+        aliases.put("pair", "give $1 $2");
+        runner.on("names", new ExecResult(true, 3, List.of(Feedback.plain("Steve apple"), Feedback.plain("Alex"), Feedback.plain("Bob stone"))));
+        run("names | each pair {value}");
+        assertEquals(List.of("names", "give Steve apple", "give Bob stone"), runner.ran);
+        assertEquals(List.of("$2 is not set"), runner.errors);
+        runner.on("mixed", new ExecResult(true, 3, List.of(Feedback.plain("abc"), Feedback.plain("5"), Feedback.plain("7"))));
+        assertEquals(2, run("mixed | each [ {value} -gt 3 ]").result());
+        runner.errors.clear();
+        run("names | each each echo {value} $nope ; names | each [ 1 ]");
+        assertEquals(List.of("[2] $nope is not set", "[4] [ ]: use {value} for the piped value"), runner.errors, "the same refusal every time is said once");
+    }
+
+    @Test
+    void aValueIsNeverAWordInANestedChain() throws Exception {
+        for (Map.Entry<String, String> nested : Map.of(
+                "sh $x \\; give", "sh /done ; give",
+                "execute as @a run sh a \\; $x b \\; give", "execute as @a run sh a ; /done b ; give",
+                "sh do$y \\; give", "sh /done ; give",
+                "sh for p in $x \\; do echo $x \\; done", "sh for p in done ; do echo done ; done",
+                "sh echo $x", "sh echo done").entrySet()) {
+            own.put("x", "done");
+            own.put("y", "ne");
+            runner.ran.clear();
+            run(nested.getKey());
+            assertEquals(List.of(nested.getValue()), runner.ran);
+        }
+        own.put("x", "if");
+        own.put("y", "a ; done");
+        runner.ran.clear();
+        run("sh $x $x \\; echo $y \\; $x");
+        assertEquals(List.of("sh /if if ; echo a \\; done ; /if"), runner.ran);
     }
 
     @Test
@@ -272,6 +354,12 @@ class ControlFlowTest {
         assertEquals(List.of("[1] alias all: use $1 or $@ to say where its words go"), runner.errors);
         run("greet Steve 'Big Bob' ; both x ; all");
         assertEquals(List.of("b", "say hi Steve", "say hi Big Bob", "say a", "say end x", "say a"), runner.ran);
+    }
+
+    @Test
+    void theyWorkInsideSubstitutions() throws Exception {
+        run("say $(for p in a b ; do echo $p ; done) $(if [ 1 ] ; then echo y ; fi)");
+        assertEquals(List.of("say b y"), runner.ran);
     }
 
     @Test

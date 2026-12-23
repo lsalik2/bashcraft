@@ -42,7 +42,8 @@ what a test checks.
 
 Values put into a command that can run other commands — `sh …`, anything with `run` (`execute … run …`,
 `return run …`), or `function …` — are escaped, so the inner chain sees them as plain text, never as `&&`, `;` or
-`$( … )`. A value may never supply `sh`, `run` or `function` itself.
+`$( … )`. A value may never supply `sh`, `run` or `function` itself, and one that says `if` or `done` where a command
+starts is only ever a command's name there.
 
 ## Variables, aliases and history
 
@@ -78,8 +79,8 @@ Values put into a command that can run other commands — `sh …`, anything wit
 | `maxJobs` | 64 | waiting chains on the whole server |
 | `maxServerJobs` | 32 | waiting chains of command blocks, functions, the console and `execute as` together |
 
-A loop can't get around these. Everything it runs counts toward `maxTotalCommands`, a round that runs nothing counts as
-one command, and a loop that waits is a job like any other.
+A loop can't get around these. Everything it runs counts toward `maxTotalCommands`, so does working out a `for`'s
+words, and a loop that waits is a job like any other.
 
 Every setting is described in [Configuration](11-configuration.md).
 

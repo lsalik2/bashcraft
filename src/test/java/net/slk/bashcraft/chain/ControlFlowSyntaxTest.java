@@ -152,6 +152,9 @@ class ControlFlowSyntaxTest {
         assertFalse(layout.commandCanStartAt(line.indexOf("do") + 2), "not glued to do");
         assertTrue(layout.commandCanStartAt(line.indexOf("do") + 3), "after do and a space");
         assertFalse(layout.commandCanStartAt(line.length()), "not after done");
+        assertEquals(new ChainLayout.Window(4, 6), ChainLayout.forInput("/sh fi", false).orElseThrow().window(6), "fi may become fill");
+        assertTrue(ChainLayout.forInput("/sh a ; for", false).orElseThrow().commandCanStartAt(11), "for may become forceload");
+        assertFalse(ChainLayout.forInput("/sh if a ; then b ; fi", false).orElseThrow().commandCanStartAt(22), "this fi is finished");
         assertTrue(ChainLayout.forInput("/sh for p in a", false).orElseThrow().error().orElseThrow().getMessage().startsWith("'for' needs '; do'"));
     }
 }

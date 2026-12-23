@@ -27,6 +27,9 @@ usual "Test passed" or "Test failed":
 /sh if execute if block ~ ~-1 ~ minecraft:air ; then echo you are in the air ; else echo solid ground ; fi
 ```
 
+Leave out its `run` part here: with one, Minecraft doesn't say whether the condition was true, and `if` always takes
+`then`.
+
 ## Go through a list with `for`
 
 `for NAME in WORDS ; do COMMANDS ; done` runs the commands once for each word, with the word in `$NAME`.
@@ -39,7 +42,7 @@ usual "Test passed" or "Test failed":
 ```
 
 The second line greets everyone online. Lists like the ones from `/list` or `/tag … list` give one word per item, and
-anything else splits at its spaces. Put quotes around a word to keep its spaces: `for name in "Big Bob" Alex`.
+a single piece of text splits at its spaces. Put quotes around a word to keep its spaces: `for name in "Big Bob" Alex`.
 
 ## Count with `{1..5}`
 
@@ -108,14 +111,16 @@ An [alias](05-aliases-and-history.md) can hold a loop. Use `$1` or `$@` in it to
   could start in a `/sh` line, an alias or `$( … )`. Write a slash for a command with such a name: `/done`.
 - They need `/sh`: [chains without it](07-without-sh.md) don't have them.
 - An `if` or a loop can go wherever a `( … )` group can, also inside another one, up to 16 deep. It counts as whatever
-  the last command it ran did, and passes that on through a pipe. If it ran nothing, it worked. To collect a value from
-  every round, use [`each`](04-pipes-and-builtins.md).
+  the last command it ran did, and passes that on through a pipe. If there was nothing to run, it worked. To collect a
+  value from every round, use [`each`](04-pipes-and-builtins.md).
 - A value piped into an `if` or a `while` goes to its test. In a `for`, write `{value}` where it goes:
   `list | for p in {value} ; do … ; done`.
 - A `for`'s words are worked out once, before it starts: at most 10000. Its variable is an ordinary one and keeps the
-  last word. Loops that run at the same time should use different names, or they change each other's.
-- Every command a loop runs counts toward `maxTotalCommands`, and a round that runs nothing counts as one. Loops that
-  wait share the budget of your other waiting chains.
+  last word. Loops that run at the same time should use different names, or they change each other's. For the same
+  reason, `for p in a b ; do (sleep 1s ; echo $p) & done` prints `b` twice: by the time each part wakes, `p` is `b`.
+- Every command a loop runs counts toward `maxTotalCommands`, and so does working out a `for`'s words. Loops that wait
+  share the budget of your other waiting chains, and together the loops of one waiting chain can keep at most 32767
+  characters of words (a range counts as you write it).
 - A loop stops early when its test can't be run at all (a misspelt command, or `$x is not set`), and when a round ends
   with a command BashCraft can't run. A command that simply fails doesn't stop it.
 - `sleep` can't be used in a loop inside a pipe, `$( … )` or `each`, as everywhere else.

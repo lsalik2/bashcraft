@@ -89,6 +89,10 @@ class LoopWordsTest {
         assertEquals("for: more than 10000 words", error("{0..10000}"));
         assertEquals("for: more than 10000 words", error("{-999999999999999999..999999999999999999}"));
         assertEquals("for: more than 10000 words", error("{1..6000} {1..6000}"));
+        List<String> mixed = words("x {3..1} y {5..5} z");
+        assertEquals(List.of("x", "3", "2", "1", "y", "5", "z"), mixed);
+        assertEquals("1", mixed.get(3));
+        assertThrows(IndexOutOfBoundsException.class, () -> mixed.get(7));
     }
 
     @Test
@@ -110,5 +114,9 @@ class LoopWordsTest {
                 assertThrows(ExpansionException.class, () -> words("$@", elevated, null, Arguments.of(List.of("a;b")))).getMessage());
         assertEquals(List.of("a;b"), words("$@", elevated, null, new Arguments(List.of("a;b"), List.of(false))));
         assertEquals(List.of("3"), words("$n", elevated, null, null));
+        assertEquals(List.of("a", "b"), words("$my.x", elevated, null, null), "a player's variable is checked per word too");
+        assertEquals(Expander.NOT_PLAIN, assertThrows(ExpansionException.class, () -> words("\"$my.x\"", elevated, null, null)).getMessage());
+        assertEquals(Expander.NOT_PLAIN, assertThrows(ExpansionException.class, () -> words("$my.q", elevated, null, null)).getMessage());
+        assertEquals(List.of("a", "b"), words("$1", elevated, null, Arguments.of(List.of("a b"))));
     }
 }

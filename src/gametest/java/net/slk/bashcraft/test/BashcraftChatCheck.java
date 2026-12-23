@@ -85,6 +85,8 @@ public class BashcraftChatCheck implements FabricClientGameTest {
             context.runOnClient(client -> ChatProbe.open(client, "/sh for p in "));
             context.waitTicks(2);
             check(context.computeOnClient(client -> ChatProbe.completions(client).isEmpty()), "no command is suggested for a for's words");
+            context.runOnClient(client -> ChatProbe.open(client, "/sh fi"));
+            context.waitFor(client -> ChatProbe.completions(client).contains("fill"), 100);
             context.runOnClient(client -> ChatProbe.open(client, "/sh while [ 1 ] ; do gamemode "));
             context.waitFor(client -> ChatProbe.completions(client).contains("creative"), 100);
             check(context.computeOnClient(client -> ChatProbe.usage(client).getFirst().startsWith("BashCraft: 'while' needs '; done'")),

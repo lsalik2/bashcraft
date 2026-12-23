@@ -125,7 +125,7 @@ public final class ChainExecutor {
         Halt halt = outcome.halt();
         if (halt != null && !halt.stopped()) {
             try {
-                context.jobs().queue(new Continuation(halt.frames()), halt.delay(), ChainFormatter.toSh(root));
+                context.jobs().queue(continuation(halt.frames()), halt.delay(), ChainFormatter.toSh(root));
             } catch (ExpansionException e) {
                 runner.reportError(halt.label() + e.getMessage());
                 return ExecResult.failure();
@@ -179,7 +179,7 @@ public final class ChainExecutor {
                         List<Frame> rest = new ArrayList<>(halt.frames());
                         frames.subList(f + 1, frames.size()).forEach(outer -> rest.add(outer.withState(renumbered.get(outer.state()))));
                         try {
-                            context.jobs().requeue(new Continuation(rest), halt.delay());
+                            context.jobs().requeue(continuation(rest), halt.delay());
                         } catch (ExpansionException e) {
                             runner.reportError(halt.label() + e.getMessage());
                         }
@@ -192,6 +192,18 @@ public final class ChainExecutor {
                 scopes.pop().close();
             }
         }
+    }
+
+    /** What a paused chain keeps. Nested loops each keep their words, so together these are bounded too (spec D2 §5.2). */
+    private static Continuation continuation(List<Frame> frames) throws ExpansionException {
+        long words = 0;
+        for (Frame frame : frames) {
+            words += frame.step() instanceof Step.Words loop ? loop.words().length() : 0;
+        }
+        if (words > Expander.MAX_LENGTH) {
+            throw new ExpansionException("the loops of a waiting chain can keep at most " + Expander.MAX_LENGTH + " characters of words");
+        }
+        return new Continuation(frames);
     }
 
     /** The frames with their run states copied, so the chain going on can't change a waiting part's $?. */
@@ -209,7 +221,7 @@ public final class ChainExecutor {
         record Tested(Node.If branches, int tested) implements Step {}
 
         /** Run the loop for its words from {@code next} on. */
-        record Words(Node.For loop, List<String> words, int next) implements Step {}
+        record Words(Node.For loop, LoopWords words, int next) implements Step {}
 
         /** The loop's test has finished; {@code last} is what its last pass did, null before the first. */
         record LoopTested(Node.While loop, Outcome last) implements Step {}
@@ -311,7 +323,8 @@ public final class ChainExecutor {
     /**
      * What running a node produced; lastCommand is the text of the last command that ran; halt is set when it paused or
      * stopped. {@code refused}: BashCraft didn't run that command (it can't be expanded or read, or is over the limit), so
-     * a loop would only repeat the error.
+     * a loop would only repeat the error. Unlike the result, this passes through {@code each}, {@code &} and an {@code if}
+     * without a branch to run.
      */
     private record Outcome(ExecResult result, String lastCommand, Halt halt, boolean refused) {
         Outcome(ExecResult result, String lastCommand) {
@@ -338,6 +351,8 @@ public final class ChainExecutor {
         private String noPause;
         /** Whether this is (part of) the test of an if, while or until. */
         private boolean testing;
+        /** Whether the last command was over the limit or couldn't be filled in: each stops rather than say so per item. */
+        private boolean sameForEveryItem;
 
         Run(RunState state, String noPause, boolean testing) {
             this.state = state;
@@ -366,7 +381,7 @@ public final class ChainExecutor {
                 case Step.Tested at -> branches(at.branches(), at.tested(), outcome, null, false);
                 case Step.Words at -> passes(at.loop(), at.words(), at.next(), outcome, false);
                 case Step.LoopTested at -> whileLoop(at.loop(), outcome, at.last(), null, false);
-                case Step.Passed at -> outcome.refused() ? outcome : whileLoop(at.loop(), null, outcome, null, false);
+                case Step.Passed at -> outcome.refused() ? endedEarly(outcome) : whileLoop(at.loop(), null, outcome, null, false);
             };
         }
 
@@ -442,13 +457,20 @@ public final class ChainExecutor {
                     return node(branch.body(), null, feedsPipe);
                 }
             }
-            return node.otherwise() == null ? nothingRan(test.lastCommand()) : node(node.otherwise(), null, feedsPipe);
+            if (node.otherwise() != null) {
+                return node(node.otherwise(), null, feedsPipe);
+            }
+            // A test that never ran isn't false: the if fails, and a loop around it can see why.
+            return test.neverRan() ? test : nothingRan(test.lastCommand());
         }
 
         /** for NAME in WORDS: works out the words once, then runs the body for each (spec D2 §4). */
         private Outcome forLoop(Node.For loop, Piped input, boolean feedsPipe) {
             Node.Command header = loop.words();
-            List<String> words;
+            if (!DepthGuard.spend(maxTotalCommands)) {
+                return tooMany(header);
+            }
+            LoopWords words;
             try {
                 if (input != null && !Expander.placesInput(header.text())) {
                     throw new ExpansionException("for: use {value} for the piped value");
@@ -460,7 +482,7 @@ public final class ChainExecutor {
             } catch (ExpansionException e) {
                 return refuse(e, header);
             }
-            return words.isEmpty() ? nothingRan(header.text()) : passes(loop, words, 0, null, feedsPipe);
+            return words.isEmpty() ? nothingRan("for") : passes(loop, words, 0, null, feedsPipe);
         }
 
         /** The words a list gives a for: the items each would get, but a single text's space-separated pieces. */
@@ -469,13 +491,16 @@ public final class ChainExecutor {
         }
 
         /** A for's passes from word {@code from} on; {@code last} is what the pass before came to, null before the first. */
-        private Outcome passes(Node.For loop, List<String> words, int from, Outcome last, boolean feedsPipe) {
+        private Outcome passes(Node.For loop, LoopWords words, int from, Outcome last, boolean feedsPipe) {
             Variables.Ref variable = Variables.ref(loop.name(), Variables.Scope.ANY);
             for (int i = from; ; i++) {
                 if (last != null && last.halt() != null) {
                     return i < words.size() ? waiting(last, new Step.Words(loop, words, i)) : last;
                 }
-                if (i == words.size() || (last != null && last.refused())) {
+                if (last != null && last.refused()) {
+                    return endedEarly(last);
+                }
+                if (i == words.size()) {
                     return last;
                 }
                 try {
@@ -485,7 +510,7 @@ public final class ChainExecutor {
                 }
                 int before = DepthGuard.spent();
                 last = node(loop.body(), null, feedsPipe);
-                if (last.halt() == null && !countPass(before)) {
+                if (last.halt() == null && !last.refused() && !countPass(before)) {
                     return tooMany(loop.words());
                 }
             }
@@ -508,8 +533,8 @@ public final class ChainExecutor {
                     return waiting(test, new Step.LoopTested(loop, last));
                 }
                 if (test.neverRan()) {
-                    // until would run it again up to the limit. The loop didn't end by its test, so it failed.
-                    return new Outcome(ExecResult.failure(), test.lastCommand(), null, true);
+                    // until would run it again up to the limit.
+                    return endedEarly(test);
                 }
                 if (test.result().success() == loop.until()) {
                     if (last == null) {
@@ -523,7 +548,7 @@ public final class ChainExecutor {
                     return waiting(last, new Step.Passed(loop));
                 }
                 if (last.refused()) {
-                    return last;
+                    return endedEarly(last);
                 }
                 if (!countPass(before)) {
                     return tooMany(firstCommand(loop));
@@ -532,12 +557,22 @@ public final class ChainExecutor {
             }
         }
 
-        /** Counts a pass that ran no command as one, so no loop runs for free; false when that is over the limit. */
+        /** A loop that stopped at a command that never ran: it failed, whatever the status of what was around that command. */
+        private Outcome endedEarly(Outcome last) {
+            state.lastStatus = 1;
+            return new Outcome(ExecResult.failure(), last.lastCommand(), null, true);
+        }
+
+        /**
+         * Counts a pass that ran no command as one; false when that is over the limit. Every pass runs or refuses something
+         * today, but a loop that ran for free would hang the server.
+         */
         private boolean countPass(int spentBefore) {
             return DepthGuard.spent() != spentBefore || DepthGuard.spend(maxTotalCommands);
         }
 
         private Outcome tooMany(Node.Command command) {
+            sameForEveryItem = true;
             runner.reportError(label(command) + "too many commands across nested chains (max " + maxTotalCommands + ")");
             return refused(command);
         }
@@ -586,10 +621,10 @@ public final class ChainExecutor {
                 ExecResult ran = body.result();
                 // Success means a result above 0 once it leaves /sh (a nested sh, execute store), so a failed body counts 1.
                 int result = ran.success() && ran.result() > 0 ? ran.result() : 1;
-                return new Outcome(new ExecResult(true, false, result, ran.output(), ran.value()), body.lastCommand());
+                return new Outcome(new ExecResult(true, false, result, ran.output(), ran.value()), body.lastCommand(), null, body.refused());
             }
             try {
-                context.jobs().queue(new Continuation(detached(halt.frames())), halt.delay(), ChainFormatter.toSh(shown(background.body())));
+                context.jobs().queue(continuation(detached(halt.frames())), halt.delay(), ChainFormatter.toSh(shown(background.body())));
             } catch (ExpansionException e) {
                 runner.reportError(halt.label() + e.getMessage());
                 return new Outcome(ExecResult.failure(), body.lastCommand(), Halt.stop());
@@ -635,6 +670,7 @@ public final class ChainExecutor {
         }
 
         private Outcome command(Node.Command command, Piped input, boolean feedsPipe) {
+            sameForEveryItem = false;
             Builtins.Call call = Builtins.classify(command.text());
             if (call.kind() == Builtins.Kind.NONE) {
                 String word = command.text().split("\\s", 2)[0];
@@ -648,6 +684,7 @@ public final class ChainExecutor {
             String text = call.argument();
             if (call.kind() == Builtins.Kind.TEST && input != null && !Expander.placesInput(text)) {
                 // A test has no end to append a piped value to: it goes in only where {value} says.
+                sameForEveryItem = true;
                 return refuse(new ExpansionException("[ ]: use {value} for the piped value"), command);
             }
             Expander.Expansion expansion = null;
@@ -660,6 +697,7 @@ public final class ChainExecutor {
                             input == null || !takesPipe ? null : new Expander.PipeInput(input.value(), input.result()), state.positionals);
                     text = finalText(call, command.text(), expansion);
                 } catch (ExpansionException e) {
+                    sameForEveryItem = true;
                     return refuse(e, command);
                 }
             }
@@ -698,7 +736,14 @@ public final class ChainExecutor {
                 case KILL -> kill(command, text);
                 case TEST, EACH, SLEEP -> throw new IllegalStateException(call.kind() + " is handled above");
             };
-            return finish(result, command);
+            Outcome ran = finish(result, command);
+            return call.kind() != Builtins.Kind.NONE && result.unread() ? refused(command) : ran;
+        }
+
+        /** A builtin that can't do what it was asked, however often it is asked: says why. */
+        private ExecResult misused(Node.Command command, String message) {
+            runner.reportError(label(command) + message);
+            return ExecResult.unreadable();
         }
 
         /**
@@ -719,7 +764,7 @@ public final class ChainExecutor {
                     throw new ExpansionException("a value can't decide which commands run");
                 }
             }
-            return runsCommands ? expansion.join(true) : plain;
+            return runsCommands ? expansion.joinNested() : plain;
         }
 
         /** What the next stage receives: a builtin's ready-made value, else the value extracted from the output. */
@@ -742,8 +787,7 @@ public final class ChainExecutor {
                 rest = rest.length() > 2 ? rest.substring(3).strip() : "";
             }
             if (rest.isEmpty()) {
-                runner.reportError(label(command) + "grep needs a pattern");
-                return ExecResult.failure();
+                return misused(command, "grep needs a pattern");
             }
             String pattern = rest.toLowerCase(java.util.Locale.ROOT);
             List<String> kept = new java.util.ArrayList<>();
@@ -786,8 +830,7 @@ public final class ChainExecutor {
                 String path = text.substring(text.indexOf(' ', 8) + 1).strip();
                 vanilla = "data modify storage " + id + " " + path + " set value " + Snbt.of(input.value());
             } else {
-                runner.reportError(label(command) + "store needs score HOLDER OBJECTIVE or storage ID PATH");
-                return ExecResult.failure();
+                return misused(command, "store needs score HOLDER OBJECTIVE or storage ID PATH");
             }
             ExecResult result = runner.run(vanilla, options);
             return new ExecResult(result.success(), result.errored(), result.result(), List.of(), input.value());
@@ -796,8 +839,7 @@ public final class ChainExecutor {
         /** surface: the piped coordinates with Y replaced by the standing height at that x and z. */
         private ExecResult surface(Node.Command command, String arguments, Piped input, RunOptions options) {
             if (!arguments.isBlank()) {
-                runner.reportError(label(command) + "surface takes no arguments");
-                return ExecResult.failure();
+                return misused(command, "surface takes no arguments");
             }
             List<String> xyz = switch (input.value()) {
                 case PipeValue.Coordinates c -> List.of(c.x(), c.y(), c.z());
@@ -853,6 +895,7 @@ public final class ChainExecutor {
             }
             Node.Command run = new Node.Command(body.strip());
             state.numbers.put(run, state.numbers.get(command));
+            boolean refused = false;
             boolean allSucceeded = true;
             int succeeded = 0;
             List<String> collected = new java.util.ArrayList<>();
@@ -877,8 +920,9 @@ public final class ChainExecutor {
                             // A run without a value adds nothing.
                         }
                     }
-                    if (outcome.refused()) {
+                    if (sameForEveryItem) {
                         // Stop rather than report the same refusal once per item.
+                        refused = true;
                         break;
                     }
                 }
@@ -886,7 +930,8 @@ public final class ChainExecutor {
                 noPause = outer;
                 state.numbers.remove(run);
             }
-            return finish(new ExecResult(allSucceeded && succeeded > 0, false, succeeded, List.of(), new PipeValue.Items(collected)), command);
+            Outcome ran = finish(new ExecResult(allSucceeded && succeeded > 0, false, succeeded, List.of(), new PipeValue.Items(collected)), command);
+            return new Outcome(ran.result(), ran.lastCommand(), null, refused);
         }
 
         private Outcome finish(ExecResult result, Node.Command command) {
@@ -900,15 +945,13 @@ public final class ChainExecutor {
                 variables.set(ref.scope(), ref.name(), value);
                 return new ExecResult(true, 1, List.of());
             } catch (ExpansionException e) {
-                runner.reportError(label(command) + e.getMessage());
-                return ExecResult.failure();
+                return misused(command, e.getMessage());
             }
         }
 
         private ExecResult unset(Node.Command command, String name) {
             if (!name.matches("(?:(?:my|global)\\.)?[A-Za-z_][A-Za-z0-9_]*")) {
-                runner.reportError(label(command) + "unset: bad name " + name);
-                return ExecResult.failure();
+                return misused(command, "unset: bad name " + name);
             }
             Variables.Ref ref = Variables.ref(name, Variables.Scope.ANY);
             try {
@@ -969,6 +1012,7 @@ public final class ChainExecutor {
                 words = new Arguments(spans.stream().map(Words.Word::text).toList(),
                         spans.stream().map(word -> expansion.untrustedOverlaps(word.start(), word.end())).toList());
             } catch (ExpansionException e) {
+                sameForEveryItem = true;
                 return refuse(e, command);
             }
             Node node;
@@ -1029,15 +1073,13 @@ public final class ChainExecutor {
             }
             java.util.regex.Matcher m = ALIAS_DEF.matcher(text);
             if (!m.matches()) {
-                runner.reportError(label(command) + "alias needs NAME = BODY");
-                return ExecResult.failure();
+                return misused(command, "alias needs NAME = BODY");
             }
             String body = Builtins.unquote(m.group(3).strip());
             try {
                 NodeParser.parse(body, NodeParser.Mode.SH, maxSegments);
             } catch (ChainSyntaxException e) {
-                runner.reportError(label(command) + "alias body: " + e.getMessage());
-                return ExecResult.failure();
+                return misused(command, "alias body: " + e.getMessage());
             }
             try {
                 context.aliases().define(m.group(1) != null, m.group(2), body);
@@ -1055,8 +1097,7 @@ public final class ChainExecutor {
                 name = name.substring(7);
             }
             if (name.isEmpty()) {
-                runner.reportError(label(command) + "unalias needs NAME");
-                return ExecResult.failure();
+                return misused(command, "unalias needs NAME");
             }
             try {
                 context.aliases().remove(global, name);
@@ -1069,8 +1110,7 @@ public final class ChainExecutor {
 
         private ExecResult history(Node.Command command, RunOptions options) {
             if (context.history() == null) {
-                runner.reportError(label(command) + "history is only for chains you type");
-                return ExecResult.failure();
+                return misused(command, "history is only for chains you type");
             }
             List<String> lines = context.history().lines();
             lines.forEach(line -> runner.echo(line, options));
@@ -1080,8 +1120,7 @@ public final class ChainExecutor {
         /** jobs: one line per waiting chain this source may see, pipeable (spec C3 §4). */
         private ExecResult jobs(Node.Command command, String arguments, RunOptions options) {
             if (!arguments.isBlank()) {
-                runner.reportError(label(command) + "jobs takes no arguments");
-                return ExecResult.failure();
+                return misused(command, "jobs takes no arguments");
             }
             List<String> lines = context.jobs().listing();
             lines.forEach(line -> runner.echo(line, options));

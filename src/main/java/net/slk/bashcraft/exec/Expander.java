@@ -1,5 +1,7 @@
 package net.slk.bashcraft.exec;
 
+import net.slk.bashcraft.chain.ChainLayout;
+import net.slk.bashcraft.chain.NodeParser;
 import net.slk.bashcraft.chain.Quotes;
 import net.slk.bashcraft.pipe.PipeValue;
 
@@ -32,6 +34,7 @@ public final class Expander {
     public static final int MAX_LENGTH = 32767;
 
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{(x|y|z|value|result)}");
+    private static final Pattern NESTED_SH = Pattern.compile("(?<!\\S)sh\\s+");
     private static final String ESCAPED_IN_NESTED = "\\&|;()$";
     /**
      * What player-controlled text may look like in an elevated chain: one word with no quotes, brackets, braces,
@@ -186,8 +189,15 @@ public final class Expander {
         return m.lookingAt() ? new Reference(i, m.end(), Kind.VARIABLE, m.group()) : null;
     }
 
+    /** A variable's value and whether it is trusted; the caller checks one that isn't. */
+    static Part variable(String name, Variables variables) throws ExpansionException {
+        Variables.Ref ref = Variables.ref(name, Variables.Scope.ANY);
+        String value = variables.get(ref.scope(), ref.name()).orElseThrow(() -> new ExpansionException("$" + name + " is not set"));
+        return new Part(value, true, variables.trusted(ref.scope(), ref.name()));
+    }
+
     /** A word keeps the trust it had in the call; a default is the alias body's own text. */
-    private static Part positional(String body, Arguments arguments, boolean elevated) throws ExpansionException {
+    static Part positional(String body, Arguments arguments, boolean elevated) throws ExpansionException {
         List<String> words = arguments.words();
         if (body.equals("@")) {
             boolean untrusted = arguments.anyUntrusted();
@@ -274,6 +284,42 @@ public final class Expander {
             return out.toString();
         }
 
+        /**
+         * {@link #join} escaped, for a command that runs others. Where a value makes a word like {@code done} at the
+         * start of a command in a nested {@code sh}, that word gets a slash, which keeps it a command: only the author
+         * writes an inner chain's words (spec D2 §4).
+         */
+        public String joinNested() throws ExpansionException {
+            String text = join(true);
+            Matcher sh = NESTED_SH.matcher(text);
+            if (!sh.find()) {
+                return text;
+            }
+            List<int[]> values = new ArrayList<>();
+            int position = 0;
+            for (Part part : parts) {
+                int length = part.inserted() ? escape(part.text()).length() : part.text().length();
+                if (part.inserted()) {
+                    values.add(new int[] {position, position + length});
+                }
+                position += length;
+            }
+            StringBuilder out = new StringBuilder(text);
+            int added = 0;
+            boolean plainCommand = false;
+            for (ChainLayout.Span span : ChainLayout.of(text, sh.end(), NodeParser.Mode.SH).spans()) {
+                if (span.kind() == ChainLayout.Kind.OPERATOR) {
+                    plainCommand = false;
+                } else if (!plainCommand && (span.kind() == ChainLayout.Kind.KEYWORD || span.kind() == ChainLayout.Kind.KEYWORD_END)
+                        && values.stream().anyMatch(value -> value[0] < span.end() && span.start() < value[1])) {
+                    out.insert(span.start() + added++, '/');
+                    // What follows is this command's own text now.
+                    plainCommand = true;
+                }
+            }
+            return out.toString();
+        }
+
         /** Whether {@code [start, end)} of the unescaped text overlaps an inserted value. */
         public boolean insertedOverlaps(int start, int end) {
             return overlaps(start, end, false);
@@ -327,11 +373,9 @@ public final class Expander {
                 case ESCAPED_PLACEHOLDER -> new Part(reference.body(), false);
                 case STATUS -> new Part(Integer.toString(lastStatus), true, true);
                 case VARIABLE -> {
-                    Variables.Ref ref = Variables.ref(reference.body(), Variables.Scope.ANY);
-                    String value = variables.get(ref.scope(), ref.name())
-                            .orElseThrow(() -> new ExpansionException("$" + reference.body() + " is not set"));
-                    boolean trusted = variables.trusted(ref.scope(), ref.name());
-                    yield new Part(checked(value, !trusted), true, trusted);
+                    Part value = variable(reference.body(), variables);
+                    checked(value.text(), !value.trusted());
+                    yield value;
                 }
                 case SUBSTITUTION -> new Part(checked(substituter.run(reference.body()), variables.elevated()), true, !variables.elevated());
                 case PLACEHOLDER -> {

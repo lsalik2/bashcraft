@@ -47,6 +47,10 @@ public class BashcraftLoopCheck implements FabricClientGameTest {
             type(context, "sh until excute if block 1 120 30 minecraft:dirt ; do setblock 5 120 32 minecraft:stone ; done");
             check(!stone(server, 5, 32) && !ChatLog.red().isEmpty(), "a test Minecraft can't read ends the loop");
 
+            server.runCommand("execute as @p run sh my.k=if");
+            server.runCommand("execute as @p run sh sh $my.k \\; setblock 6 120 32 minecraft:stone");
+            check(stone(server, 6, 32), "a player's value can't act as a word in an inner chain");
+
             server.runCommand("sh for x in {10..12} ; do setblock $x 120 30 minecraft:stone ; sleep 10 ; done ; setblock 13 120 30 minecraft:stone");
             check(stone(server, 10, 30) && !stone(server, 11, 30), "a loop pauses at sleep");
             context.waitTicks(12);

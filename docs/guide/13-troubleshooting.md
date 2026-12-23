@@ -49,9 +49,9 @@ up. Decimals are fine in values (they're rounded down to the block), but numbers
 `-eq`, `-ne`, `-lt`, `-le`, `-gt` and `-ge` compare numbers, and both sides must be numbers; `=` and `!=` compare
 text. `<` and `>` aren't used in `[ … ]`, though they work inside `$(( … ))`.
 
-## `'if' needs '; then'` or `'for' needs '; done'`
+## `expected 'then' before 'fi'` or `'for' needs '; done'`
 
-An `if` or a loop isn't finished. Its words only count where a command could start, so each needs a `;` before it:
+An `if` or a loop is missing one of its words, or the `;` before it. The words only count where a command could start:
 `if [ $x = 1 ] ; then echo one ; fi`. See [If and loops](14-if-and-loops.md).
 
 **Give it a try!**

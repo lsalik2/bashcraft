@@ -92,7 +92,8 @@ public record ChainLayout(List<Span> spans, Optional<ChainSyntaxException> error
     /**
      * Which part of the line to parse for {@code cursor}. In a command or its trailing whitespace (up to the next
      * token): from the command's start to the later of its end and the cursor, since vanilla completes at the cursor.
-     * Elsewhere (on an operator, before a command): the empty window at the cursor, i.e. a new command.
+     * Elsewhere (on an operator, before a command): the empty window at the cursor, i.e. a new command. A word like
+     * {@code fi} at the end of a line that isn't right yet may be the start of a command ({@code fill}).
      */
     public Window window(int cursor) {
         for (int i = 0; i < spans.size(); i++) {
@@ -103,6 +104,12 @@ public record ChainLayout(List<Span> spans, Optional<ChainSyntaxException> error
             int regionEnd = i + 1 < spans.size() ? spans.get(i + 1).start() : Integer.MAX_VALUE;
             if (cursor >= span.start() && cursor <= regionEnd) {
                 return new Window(span.start(), Math.max(span.end(), cursor));
+            }
+        }
+        if (!spans.isEmpty() && error.isPresent()) {
+            Span last = spans.getLast();
+            if ((last.kind() == Kind.KEYWORD || last.kind() == Kind.KEYWORD_END) && cursor == last.end()) {
+                return new Window(last.start(), cursor);
             }
         }
         return new Window(cursor, cursor);
